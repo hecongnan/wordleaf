@@ -2,7 +2,7 @@ const books=[
  ['英语四级词汇','CET-4','CET4_T',2607,'#416f59'],['英语六级词汇','CET-6','CET6_T',2345,'#405c7c'],['考研英语词汇','考研','KaoYan_3_T',3728,'#ac6848'],['英语专四词汇','TEM-4','Level4luan_2_T',4025,'#766489'],['英语专八词汇','TEM-8','Level8luan_2_T',12197,'#394b56'],
  ['新东方六级词汇（乱序版）','CET-6','XDF_CET6_Luan',2426,'#42724a'],['考研英语红宝书','考研','HongBao_2026',4858,'#98483d']
 ];
-const lines={fuzzy:'M3 6q4-5 9 0t9 0 M3 12q4-5 9 0t9 0 M3 18q4-5 9 0t9 0',home:'M3 10l9-7 9 7v10h-6v-7H9v7H3z',books:'M3 4h4v16H3z M10 4h4v16h-4z M16 5l3-1 3 15-3 1z',review:'M4 9a8 8 0 1 1 0 7 M4 3v6h6 M12 7v5l3 2',search:'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',date:'M4 5h16v16H4z M8 3v5m8-5v5M4 10h16',sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8m3-11q7 7 0 14',book:'M2 5q6-2 10 2q4-4 10-2v14q-6-2-10 1q-5-3-10-1z M12 7v13',target:'M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l8-8',check:'M4 12l5 5L20 6',play:'M7 4l13 8-13 8z',settings:'M3 7h9m4 0h5M3 17h3m4 0h11 M12 4v6M7 14v6',sun:'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'};
+const lines={menu:'M4 6h16M4 12h16M4 18h16',fuzzy:'M3 6q4-5 9 0t9 0 M3 12q4-5 9 0t9 0 M3 18q4-5 9 0t9 0',home:'M3 10l9-7 9 7v10h-6v-7H9v7H3z',books:'M3 4h4v16H3z M10 4h4v16h-4z M16 5l3-1 3 15-3 1z',review:'M4 9a8 8 0 1 1 0 7 M4 3v6h6 M12 7v5l3 2',search:'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',date:'M4 5h16v16H4z M8 3v5m8-5v5M4 10h16',sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8m3-11q7 7 0 14',book:'M2 5q6-2 10 2q4-4 10-2v14q-6-2-10 1q-5-3-10-1z M12 7v13',target:'M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l8-8',check:'M4 12l5 5L20 6',play:'M7 4l13 8-13 8z',settings:'M3 7h9m4 0h5M3 17h3m4 0h11 M12 4v6M7 14v6',sun:'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+lines[k]+'"/></svg>';
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateKey=()=>new Date().toLocaleDateString('sv-SE');
@@ -234,6 +234,32 @@ document.addEventListener('input',event=>{
  if(event.target.id!=='word-query')return;
  searchText=event.target.value;searchLimit=20;clearTimeout(searchTimer);
  searchTimer=setTimeout(searchWords,350);
+});
+const menu=$('#mobile-menu'),menuButton=$('#open-menu'),mainNav=$('nav');
+const compactMenu=matchMedia('(max-width:690px), (pointer:coarse) and (max-width:960px)');
+menuButton.innerHTML=icon('menu')+' 菜单';
+function placeNavigation(){
+ if(compactMenu.matches){menu.append(mainNav)}
+ else{
+  if(menu.open)menu.close();
+  menuButton.after(mainNav);
+ }
+}
+placeNavigation();compactMenu.addEventListener('change',placeNavigation);
+menuButton.onclick=()=>{
+ menu.showModal();menuButton.setAttribute('aria-expanded','true');
+ document.body.classList.add('menu-open');
+ (mainNav.querySelector('[aria-current="page"]')||$('#close-menu')).focus();
+};
+$('#close-menu').onclick=()=>menu.close();
+menu.addEventListener('click',event=>{
+ if(event.target.closest('nav a')){menu.close();return}
+ if(event.target!==menu)return;
+ const bounds=menu.getBoundingClientRect();
+ if(event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom)menu.close();
+});
+menu.addEventListener('close',()=>{
+ menuButton.setAttribute('aria-expanded','false');document.body.classList.remove('menu-open');
 });
 function renderNavigation(){
  $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>'<a href="#'+k+'" '+(page===k?'class="active" aria-current="page"':'')+'>'+icon(k)+v+'</a>').join('');

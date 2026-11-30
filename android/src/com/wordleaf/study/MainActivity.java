@@ -80,12 +80,15 @@ public final class MainActivity extends Activity {
         browser.setBackgroundColor(Color.rgb(248, 249, 245));
         getWindow().getDecorView().setSystemUiVisibility(
             View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        android.widget.FrameLayout content = new android.widget.FrameLayout(this);
+        content.setBackgroundColor(Color.rgb(248, 249, 245));
+        content.addView(browser);
         if (Build.VERSION.SDK_INT >= 35) {
-            browser.setOnApplyWindowInsetsListener((view, insets) -> {
+            content.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(
                     WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return insets;
+                return WindowInsets.CONSUMED;
             });
         }
         WebSettings settings = browser.getSettings();
@@ -134,7 +137,8 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
-        setContentView(browser);
+        setContentView(content);
+        content.requestApplyInsets();
         browser.loadUrl(START);
         if (state == null) updates.check();
     }
