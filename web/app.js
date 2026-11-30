@@ -2,7 +2,7 @@ const books=[
  ['英语四级词汇','CET-4','CET4_T',2607,'#416f59'],['英语六级词汇','CET-6','CET6_T',2345,'#405c7c'],['考研英语词汇','考研','KaoYan_3_T',3728,'#ac6848'],['英语专四词汇','TEM-4','Level4luan_2_T',4025,'#766489'],['英语专八词汇','TEM-8','Level8luan_2_T',12197,'#394b56'],
  ['新东方六级词汇（乱序版）','CET-6','XDF_CET6_Luan',2426,'#42724a'],['考研英语红宝书','考研','HongBao_2026',4858,'#98483d']
 ];
-const lines={fuzzy:'M3 6q4-5 9 0t9 0 M3 12q4-5 9 0t9 0 M3 18q4-5 9 0t9 0',home:'M3 10l9-7 9 7v10h-6v-7H9v7H3z',books:'M3 4h4v16H3z M10 4h4v16h-4z M16 5l3-1 3 15-3 1z',review:'M4 9a8 8 0 1 1 0 7 M4 3v6h6 M12 7v5l3 2',saved:'M6 3h12v18l-6-4-6 4z',date:'M4 5h16v16H4z M8 3v5m8-5v5M4 10h16',sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8m3-11q7 7 0 14',book:'M2 5q6-2 10 2q4-4 10-2v14q-6-2-10 1q-5-3-10-1z M12 7v13',target:'M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l8-8',check:'M4 12l5 5L20 6',play:'M7 4l13 8-13 8z',settings:'M3 7h9m4 0h5M3 17h3m4 0h11 M12 4v6M7 14v6',sun:'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'};
+const lines={fuzzy:'M3 6q4-5 9 0t9 0 M3 12q4-5 9 0t9 0 M3 18q4-5 9 0t9 0',home:'M3 10l9-7 9 7v10h-6v-7H9v7H3z',books:'M3 4h4v16H3z M10 4h4v16h-4z M16 5l3-1 3 15-3 1z',review:'M4 9a8 8 0 1 1 0 7 M4 3v6h6 M12 7v5l3 2',search:'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z',date:'M4 5h16v16H4z M8 3v5m8-5v5M4 10h16',sound:'M3 9h4l5-4v14l-5-4H3z M16 8q4 4 0 8m3-11q7 7 0 14',book:'M2 5q6-2 10 2q4-4 10-2v14q-6-2-10 1q-5-3-10-1z M12 7v13',target:'M21 12a9 9 0 1 1-9-9 M17 12a5 5 0 1 1-5-5 M12 12l8-8',check:'M4 12l5 5L20 6',play:'M7 4l13 8-13 8z',settings:'M3 7h9m4 0h5M3 17h3m4 0h11 M12 4v6M7 14v6',sun:'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0 M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2'};
 const icon=k=>'<svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="'+lines[k]+'"/></svg>';
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateKey=()=>new Date().toLocaleDateString('sv-SE');
@@ -22,7 +22,20 @@ if(localApp){
  }
 }
 if(stored)Object.assign(st,stored);
-const notify=t=>{const n=$('#toast');n.textContent=t;clearTimeout(notify.timer);notify.timer=setTimeout(()=>n.textContent='',2600)};
+function feedback(node,text,undoId){
+ node.textContent=text;
+ if(undoId){
+  const mark=document.createElement('span');
+  mark.className='mark-burst';mark.setAttribute('aria-hidden','true');mark.textContent='✓';
+  node.prepend(mark);
+  const undo=document.createElement('button');
+  undo.type='button';undo.dataset.undoFuzzy=undoId;undo.textContent='撤销';
+  node.append(' ',undo);
+ }
+ clearTimeout(node.feedbackTimer);
+ node.feedbackTimer=setTimeout(()=>node.replaceChildren(),undoId?8000:2600);
+}
+const notify=(text,id)=>feedback($('#toast'),text,id);
 function persist(){
  if(localApp)st.revision=(st.revision||0)+1;
  const snapshot=JSON.stringify(st);let saved=false;
@@ -30,7 +43,7 @@ function persist(){
  if(localApp){try{saved=localApp.saveProgress(snapshot)||saved}catch{}}
  if(!saved)notify('未能保存本次学习记录');return saved
 }
-const tabs={home:'学习总览',books:'单词书架',review:'复习计划',fuzzy:'模糊单词',saved:'我的收藏'};
+const tabs={home:'学习总览',books:'单词书架',review:'复习计划',fuzzy:'模糊单词',search:'搜索单词'};
 const daily=[
  ['embrace','ɪmˈbreɪs','v. 拥抱；欣然接受','Embrace the chance to learn something new.'],
  ['cultivate','ˈkʌltɪveɪt','v. 培养；耕作','Reading helps cultivate curiosity.'],
@@ -108,43 +121,143 @@ function definitionRows(word){
  }
  return senses.join('')+(related.length?'<span class="related-words"><span class="related-title">相关词与词组</span>'+related.join('')+'</span>':'');
 }
-function listDefinition(id,word){
- return '<span data-gloss="'+esc(id)+'">'+definitionRows(word)+'</span>';
+let searchText='',searchLimit=20,fuzzyLimit=20,searchTimer;
+const onlineWords=new Map();
+let pendingLookup;
+function lookupWord(key){
+ if(key.startsWith('api:'))return onlineWords.get(key)||st.fuzzy['w:'+key.slice(4)]?.word;
+ const [book,index]=key.split('-').map(Number);
+ return cache[book]?.[index];
 }
-async function refreshListDefinitions(){
- const groups=new Map();
- for(const node of document.querySelectorAll('[data-gloss]')){
-  const [book,index]=node.dataset.gloss.split('-').map(Number);
-  if(!books[book])continue;
-  if(!groups.has(book))groups.set(book,[]);
-  groups.get(book).push({node,index});
- }
- await Promise.all(Array.from(groups,async ([book,items])=>{
-  try{
-   const words=await loadBook(book);
-   for(const {node,index} of items){
-    if(node.isConnected && words[index])node.innerHTML=definitionRows(words[index]);
+function dictionaryCredit(word){
+ return '<small class="dict-credit">在线词典 · <a href="https://freedictionaryapi.com/" target="_blank" rel="noreferrer">FreeDictionaryAPI.com</a> · <a href="https://en.wiktionary.org/wiki/'+encodeURIComponent(word.name)+'" target="_blank" rel="noreferrer">Wiktionary</a> · CC BY-SA 4.0</small>';
+}
+async function lookupOnline(query,slot){
+ const key='api:'+query;
+ const controller=new AbortController();
+ pendingLookup?.abort();pendingLookup=controller;
+ const timeout=setTimeout(()=>controller.abort(),8000);
+ try{
+  let word=lookupWord(key);
+  if(!word){
+   const response=await fetch('https://freedictionaryapi.com/api/v1/entries/en/'+encodeURIComponent(query)+'?translations=true',{signal:controller.signal,credentials:'omit'});
+   if(response.status===404){slot.textContent='在线词典未收录这个词。';return}
+   if(!response.ok)throw Error();
+   const data=await response.json(),trans=new Set();
+   let phonetic='',example='';
+   const labels={noun:'n.',verb:'v.',adjective:'adj.',adverb:'adv.',preposition:'prep.',pronoun:'pron.',conjunction:'conj.',interjection:'interj.'};
+   for(const entry of data.entries||[]){
+    phonetic||=entry.pronunciations?.find(p=>p.type==='ipa')?.text||'';
+    for(const sense of entry.senses||[]){
+     if(!sense.definition)continue;
+     const chinese=(sense.translations||[]).filter(t=>['zh','cmn','yue'].includes(t.language?.code)).map(t=>t.word);
+     const gloss=[...new Set(chinese)].slice(0,4).join('、');
+     trans.add((labels[entry.partOfSpeech]||entry.partOfSpeech||'')+' '+(gloss?gloss+' · ':'')+sense.definition);
+     example||=sense.examples?.find(e=>typeof e==='string')||'';
+    }
    }
-  }catch{/* Keep the saved definition available offline. */}
- }));
+   if(!trans.size){slot.textContent='在线词典未收录这个词。';return}
+   word={name:query,trans:[...trans],ukphone:phonetic.replace(/^\/|\/$/g,'')};
+   if(example)word.example=[example,''];
+   onlineWords.set(key,word);
+  }
+  if(slot.isConnected)slot.innerHTML=resultRow(key,word,resultAction(key,word));
+ }catch{if(slot.isConnected)slot.innerHTML='暂时无法连接在线词典。 '+btn('retrySearch','重试','outline')}
+ finally{clearTimeout(timeout);if(pendingLookup===controller)pendingLookup=null}
+}
+function resultAction(key,word){
+ const id=wordId(word);
+ return st.fuzzy[id]?'<button disabled class="outline marked">✓ 已加入</button>':
+  '<button class="outline" data-mark="'+esc(key)+'" aria-label="加入模糊词 '+esc(word.name)+'">＋ 模糊词</button>';
+}
+function resultRow(key,word,action){
+ const book=Number(key.split('-')[0]);
+ return '<article class="search-hit result-row" data-key="'+esc(key)+'"><details><summary><b lang="en">'+esc(word.name)+'</b><small>'+esc(key.startsWith('api:')?'在线词典':books[book][1])+'</small><span class="short-gloss">'+esc(word.trans[0])+'</span></summary><div class="full-gloss"></div></details>'+action+'</article>';
+}
+document.addEventListener('toggle',async event=>{
+ const details=event.target;
+ if(!details.open||!details.matches('.result-row details'))return;
+ const key=details.parentElement.dataset.key;
+ let word=lookupWord(key);
+ if(!word&&!key.startsWith('api:')){
+  const [book,index]=key.split('-').map(Number);
+  try{word=(await loadBook(book))[index]}catch{}
+ }
+ if(!word)word=Object.values(st.fuzzy).find(e=>e.key===details.parentElement.dataset.key)?.word;
+ if(!word||!details.isConnected)return;
+ details.querySelector('.full-gloss').innerHTML=definitionRows(word)+(word.example?'<div class="result-example"><i lang="en">'+esc(word.example[0])+'</i><span>'+esc(word.example[1])+'</span></div>':'')+(key.startsWith('api:')?dictionaryCredit(word):'');
+},true);
+function syncResult(id){
+ if(page!=='fuzzy'&&page!=='search'){render();return}
+ if(page==='fuzzy'){render();return}
+ for(const row of document.querySelectorAll('.result-row')){
+  const key=row.dataset.key,word=lookupWord(key);
+  if(wordId(word)!==id)continue;
+  const button=row.querySelector('button'),focused=document.activeElement===button;
+  button.outerHTML=resultAction(key,word);
+  if(focused)row.querySelector('button').focus({preventScroll:true});
+ }
+}
+async function searchWords(){
+ const input=$('#word-query'),results=$('#search-results');
+ if(!input||!results)return;
+ pendingLookup?.abort();
+ const query=input.value.trim().toLowerCase();
+ const english=/^[a-z][a-z '’-]{0,79}$/.test(query);
+ if(!query){results.textContent='输入英文可查本地和在线词典，输入中文可搜本地释义。';return}
+ results.textContent='正在查词…';
+ try{
+  const dictionaries=await Promise.all(books.map((_,i)=>loadBook(i).catch(()=>null)));
+  if(!results.isConnected||location.hash!=='#search'||input.value.trim().toLowerCase()!==query)return;
+  const hits=new Map();
+  for(const [book,words] of dictionaries.entries()){
+   if(!words)continue;
+   for(const [index,word] of words.entries()){
+    const name=word.name.toLowerCase().trim();
+    const rank=name===query?0:name.startsWith(query)?1:name.includes(query)?2:word.trans.some(t=>t.includes(query))?3:4;
+    if(rank===4||hits.has(name)&&hits.get(name).rank<=rank)continue;
+    hits.set(name,{word,book,index,rank});
+   }
+  }
+  const matches=[...hits.values()].sort((a,b)=>a.rank-b.rank);
+  results.innerHTML=matches.length?matches.slice(0,searchLimit).map(({word,book,index})=>resultRow(book+'-'+index,word,resultAction(book+'-'+index,word))).join('')+(matches.length>searchLimit?btn('moreWords','显示更多','soft'):''):'没有找到匹配的单词。';
+  if(english&&!hits.has(query)){
+   if(!matches.length)results.replaceChildren();
+   const slot=document.createElement('div');slot.textContent='正在查询在线词典…';results.prepend(slot);
+   lookupOnline(query,slot);
+  }else if(dictionaries.includes(null)){
+   results.insertAdjacentHTML('beforeend','<p>部分本地词书加载失败。 '+btn('retrySearch','重试','outline')+'</p>');
+  }
+ }catch{if(results.isConnected && location.hash==='#search' && input.value.trim().toLowerCase()===query)results.innerHTML='词书加载失败。 '+btn('retrySearch','重试','outline')}
+}
+document.addEventListener('input',event=>{
+ if(event.target.id!=='word-query')return;
+ searchText=event.target.value;searchLimit=20;clearTimeout(searchTimer);
+ searchTimer=setTimeout(searchWords,350);
+});
+function renderNavigation(){
+ $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>'<a href="#'+k+'" '+(page===k?'class="active" aria-current="page"':'')+'>'+icon(k)+v+'</a>').join('');
+ $('#crumb').innerHTML=icon('book')+' 学习空间 <span aria-hidden="true">/</span> '+tabs[page];
 }
 function render(){
  if(location.hash==='#study')return;
+ if(location.hash==='#saved')history.replaceState(null,'','#search');
  page=location.hash.slice(1);if(!tabs[page])page='home';
- $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>'<a href="#'+k+'" '+(page===k?'class="active" aria-current="page"':'')+'>'+icon(k)+v+'</a>').join('');
- $('#crumb').innerHTML=icon('book')+' 学习空间 <span aria-hidden="true">/</span> '+tabs[page];$('#date').innerHTML=icon('date')+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'});
+ renderNavigation();$('#date').innerHTML=icon('date')+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'});
  const b=books[st.selected],w=pick(),done=st.days[dateKey()]||0,due=Object.entries(st.due).filter(([,v])=>v.at<=Date.now());
  let html='<h1>'+tabs[page]+'</h1>';
  if(page==='home'){
  const completed=st.cursor[st.selected]||0, percent=Math.min(100,Math.round(done/st.goal*100));
  const covers=['College English','College English','Graduate English','English Major','English Major','New Oriental','2026 Edition'];
- html=`<div class="mast"><h1>学习空间</h1>${localApp?btn('checkUpdate','检查更新','soft'):'<span class="mastdate">'+icon('date')+$('#date').textContent+'</span>'}</div>
+ html=`<div class="mast"><h1>学习空间</h1>${'<a class="soft" href="#search">搜索单词</a>'}</div>
+ <div class="mobile-goal"><div><span>今日新学 <strong>${done} / ${st.goal}</strong></span>${btn('goal','调整目标','soft')}</div><progress aria-label="每日目标完成进度" max="${st.goal}" value="${Math.min(done,st.goal)}"></progress></div>
  <article class="feature" style="--binding:${b[4]}">
   <div class="featurecopy"><span class="featurelabel">${icon('book')} 当前词书</span><h2>${b[0]}</h2>
-  <p>${b[1]} <span> / </span> ${b[3].toLocaleString()} 个词条</p>
+  <p>已学 ${completed.toLocaleString()} / ${b[3].toLocaleString()} 词</p>
   <div class="featureactions">${btn('learn',icon('play')+(completed?'继续学习':'开始学习'))}<a class="swap" href="#books">切换词书</a></div></div>
   <div class="bookstage" aria-hidden="true"><div class="orbit"></div><div class="physicalbook"><div class="jacket"><small>Wordleaf</small><strong>${b[1]}</strong><em>${covers[st.selected]}</em><i class="jacketart"></i><span>${b[0]}</span></div></div></div>
  </article>
+ <div class="mobile-shortcuts"><a href="#review">待复习 <strong>${due.length} 词 ›</strong></a><a href="#fuzzy">我的模糊词 <strong>${Object.keys(st.fuzzy).length} 词 ›</strong></a></div>
  <section class="spread"><div class="dailyplan"><div class="row"><h2>今日学习</h2>${btn('goal',icon('settings')+' 调整目标','soft')}</div>
  <div class="planbody"><div class="meter" style="--fill:${percent}%"><strong>${percent}<small>%</small></strong></div><div class="counts">
  <div><strong>${done}<small> / ${st.goal}</small></strong><span>今日新学</span></div>
@@ -155,17 +268,19 @@ function render(){
  <div class="row sectionhead"><h2>单词书架</h2><a class="soft" href="#books">查看全部</a></div>${bookGrid()}<div class="backup-entry">${btn('backup','学习记录备份','outline')}</div>`;
  }else if(page==='books'){html+='<p class="intro">翻开封面，查看词书介绍与学习进度。</p>'+bookGrid()+'<a class="source" href="https://github.com/RealKai42/qwerty-learner/tree/master/public/dicts" target="_blank" rel="noreferrer">词库来源 · Qwerty Learner</a><a class="source" href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noreferrer">双语例句 · English Vocabulary</a><a class="source" href="https://lzctuhao-iqjxs8f9-lzctuhao.4everland.app/2021/0704/folder-ganhuo/xdflevel6/" target="_blank" rel="noreferrer">新东方六级乱序版 · 30 课时词表</a><a class="source" href="https://github.com/RealKai42/qwerty-learner/blob/master/public/dicts/hongbaoshu-2026.json" target="_blank" rel="noreferrer">2026 考研红宝书 · 词表来源</a>'}
  else if(page==='review'){html+='<p class="intro">按记忆表现安排下次复习。</p><div class="item"><h2>到期复习 · '+due.length+' 词</h2><p>'+(due.length?'这些词已到复习时间。':'当前没有到期词条。学习新词后会自动安排复习。')+'</p>'+(due.length?'<div class="actions">'+btn('review','开始复习')+'</div>':'')+'</div>';for(const [,v] of Object.entries(st.due).sort((a,b)=>a[1].at-b[1].at).slice(0,40))html+='<div class="item row"><b>'+esc(v.word.name)+'</b><small>'+new Date(v.at).toLocaleString('zh-CN')+'</small></div>'}
- else if(page==='fuzzy'){
+ else if(page==='search'){
+  html+='<label class="word-search"><span>英文或中文释义</span><input type="search" id="word-query" value="'+esc(searchText)+'" placeholder="搜索单词或中文释义"></label><div id="search-results" aria-live="polite"></div>';
+ }else if(page==='fuzzy'){
   const entries=Object.entries(st.fuzzy);
-  html+='<div class="row fuzzyhead"><p>共 '+entries.length+' 个词 · 单击查看释义，再点换词</p>'+(entries.length?btn('fuzzy',icon('play')+' 开始背诵'):'')+'</div>';
-  html+=entries.map(([id,{word}])=>'<div class="item row"><div><b lang="en">'+esc(word.name)+'</b><p>'+listDefinition(id,word)+'</p></div><button class="outline" data-forget="'+esc(id)+'" aria-label="移除 '+esc(word.name)+'">移除</button></div>').join('')||'<div class="item empty">这里还没有模糊单词。背词时双击词卡，即可把那个词放到这里。</div>';
+  html+='<div class="fuzzy-toolbar"><span>共 '+entries.length+' 词</span>'+(entries.length?btn('fuzzy',icon('play')+' 开始背诵'):'')+'</div>';
+  html+=entries.slice(0,fuzzyLimit).map(([id,{key,word}])=>resultRow(key,word,'<button class="outline" data-forget="'+esc(id)+'" aria-label="移除 '+esc(word.name)+'">移除</button>')).join('')||'<p class="item empty">这里还没有模糊词。背词时双击词卡即可加入。</p>';
+  if(entries.length>fuzzyLimit)html+=btn('moreFuzzy','显示更多','soft');
  }
- else{html+='<p class="intro">学习时收藏的单词，共 '+Object.keys(st.saved).length+' 词。</p>';html+=Object.entries(st.saved).map(([k,w])=>'<div class="item row"><div><b>'+esc(w.name)+'</b><p>'+listDefinition(k,w)+'</p></div><button class="outline" data-remove="'+esc(k)+'">移除</button></div>').join('')||'<div class="item empty">还没有收藏。查看词卡释义时按 F 键即可收藏。</div>'}
- document.body.dataset.page=page;$('#view').innerHTML=html;if(page==='saved'||page==='fuzzy')refreshListDefinitions();const sp=$('[data-act="dailySound"]');if(sp)sp.setAttribute('aria-label','朗读每日一词');
+ document.body.dataset.page=page;$('#view').innerHTML=html;if(page==='search'){searchWords();$('#word-query').focus()}const sp=$('[data-act="dailySound"]');if(sp)sp.setAttribute('aria-label','朗读每日一词');
 }
 const dialog=$('#dialog');
 function show(body){$('#panel').innerHTML=body;if(!dialog.open)dialog.showModal()}
-let tapTimer,flashTimer,tapPoint,exitMotion;
+let tapTimer,tapPoint;
 const cache={};
 async function loadBook(book){
  if(!cache[book]){
@@ -173,7 +288,7 @@ async function loadBook(book){
  }
  return cache[book]
 }
-function clearTap(){clearTimeout(tapTimer);tapTimer=0;tapPoint=null;exitMotion?.cancel();exitMotion=null}
+function clearTap(){clearTimeout(tapTimer);tapTimer=0;tapPoint=null}
 function leave(){
  if(location.hash==='#study')history.back();
  else dialog.close()
@@ -181,7 +296,7 @@ function leave(){
 $('.close').onclick=leave;
 dialog.addEventListener('cancel',e=>{if(session){e.preventDefault();leave()}});
 dialog.onclose=()=>{
- clearTap();clearTimeout(flashTimer);loadId++;session=null;
+ clearTap();loadId++;session=null;
  dialog.classList.remove('focus-mode');document.body.classList.remove('studying');render();
 };
 async function start(mode){
@@ -194,9 +309,9 @@ async function start(mode){
    entries=words.slice(pos,pos+(remaining>0?remaining:st.goal)).map((word,n)=>({word,key:book+'-'+(pos+n)}))
   }else{
    entries=mode==='fuzzy'?Object.values(st.fuzzy):Object.entries(st.due).filter(([,v])=>v.at<=Date.now()).map(([key,v])=>({key,word:v.word}));
-   const ids=new Set(entries.map(e=>Number(e.key.split('-')[0])));
+   const ids=new Set(entries.filter(e=>!e.key.startsWith('api:')).map(e=>Number(e.key.split('-')[0])));
    await Promise.all([...ids].map(loadBook));
-   entries=entries.map(e=>{const [id,index]=e.key.split('-').map(Number);return {key:e.key,word:cache[id][index]||e.word}})
+   entries=entries.map(e=>({key:e.key,word:lookupWord(e.key)||e.word}))
   }
   if(token!==loadId||!dialog.open)return;
   const startIndex=mode==='learn'?Math.min(st.cursor[book]||0,cache[book].length):0;
@@ -207,12 +322,12 @@ async function start(mode){
 const wordId=w=>'w:'+w.name.trim().toLowerCase();
 function brief(w){return {name:w.name,trans:w.trans}}
 function card(direction=1){
- clearTap();clearTimeout(flashTimer);
+ clearTap();
  const s=session,entry=s.entries[s.pos];
  dialog.classList.toggle('focus-mode',!!entry);document.body.classList.toggle('studying',!!entry);
  const canGoBack=s.pos>0||s.startIndex>0;
  if(!entry){
-  show('<h2>'+(s.entries.length>s.historyCount?'本组背诵完成':'当前没有待背词条')+'</h2><p>共完成 '+(s.pos-s.historyCount)+' 个词条。</p><div class="actions">'+(canGoBack?btn('previous','上一个单词','outline'):'')+btn('return','返回'+(s.mode==='fuzzy'?'模糊单词':'学习空间'))+'</div>');return
+  show('<h2>'+(s.entries.length>s.historyCount?'本组背诵完成':'当前没有待背词条')+'</h2><p>共完成 '+(s.pos-s.historyCount)+' 个词条。</p><div class="actions">'+(s.mode==='learn' && st.cursor[s.book]<cache[s.book].length?btn('continueGroup','继续背诵'):'')+(canGoBack?btn('previous','上一个单词','outline'):'')+btn('return','返回'+(s.mode==='fuzzy'?'模糊单词':'学习空间'))+'</div>');return
  }
  const w=entry.word,phonetic=w.usphone||w.ukphone;
  let sheet=$('#sheet');
@@ -221,7 +336,7 @@ function card(direction=1){
   sheet=$('#sheet');sheet.focus({preventScroll:true})
  }
  $('.previous-word').disabled=!canGoBack;
- $('#flash').textContent='';
+
  const moving=!matchMedia('(prefers-reduced-motion: reduce)').matches && typeof sheet.animate==='function';
  const sameWord=sheet.dataset.key===entry.key;
  let reading=sheet.querySelector('.reading');
@@ -251,12 +366,17 @@ function card(direction=1){
  }
  sheet.setAttribute('aria-label',[w.name,s.reveal?w.trans.join('；'):'',s.reveal?w.example?.join(' '):'',s.reveal?'下一个单词':'查看释义'].filter(Boolean).join('。'));
 }
-function flash(text){const n=$('#flash');if(!n)return;n.textContent=text;clearTimeout(flashTimer);flashTimer=setTimeout(()=>{n.textContent=''},1100)}
+function flash(text,id){const n=$('#flash');if(n)feedback(n,text,id)}
+function markFuzzy(key,word){
+ const id=wordId(word),tell=session?flash:notify;
+ if(st.fuzzy[id]){tell('已在模糊单词中');return}
+ st.fuzzy[id]={key,word:key.startsWith('api:')?word:brief(word)};persist();
+ if(!session)syncResult(id);
+ tell('已加入模糊单词',id);
+}
 function addFuzzy(){
- const s=session;if(!s||s.mode==='fuzzy')return;
- const {key,word}=s.entries[s.pos],id=wordId(word);
- if(st.fuzzy[id]){flash('已在模糊单词中');return}
- st.fuzzy[id]={key,word:brief(word)};persist();flash('已加入模糊单词')
+ const entry=session?.entries[session.pos];
+ if(entry && session.mode!=='fuzzy')markFuzzy(entry.key,entry.word);
 }
 function step(){
  const s=session,e=s?.entries[s.pos];if(!e)return;
@@ -288,28 +408,18 @@ dialog.addEventListener('click',event=>{
  if(!event.target.closest('#sheet')||!session)return;
  if(session.mode==='fuzzy'||event.detail===0){clearTap();step();return}
  if(tapPoint && Math.hypot(event.clientX-tapPoint.x,event.clientY-tapPoint.y)<44){
-  const revealedOnFirstTap=tapPoint.revealed;
-  clearTap();
-  if(revealedOnFirstTap){session.reveal=false;card()}
-  addFuzzy();return
+  clearTap();addFuzzy();return
  }
- const revealed=!session.reveal;
  clearTap();
- if(revealed)step();
- else if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-  const reading=$('#sheet .reading');
-  exitMotion=reading.animate?.([{opacity:1,transform:'none'},{opacity:.18,transform:'translateX(-8px)'}],
-   {duration:260,easing:'ease-in-out',fill:'forwards'})
- }
- tapPoint={x:event.clientX,y:event.clientY,revealed};
- tapTimer=setTimeout(()=>{clearTap();if(!revealed)step()},260)
+ // Wait until the double-tap window closes before changing the card.
+ tapPoint={x:event.clientX,y:event.clientY};
+ tapTimer=setTimeout(()=>{clearTap();step()},260)
 });
 dialog.addEventListener('keydown',event=>{
  if(event.key==='ArrowLeft' && session && !event.altKey && !event.ctrlKey && !event.metaKey){event.preventDefault();previousWord();return}
  if(!session?.entries[session.pos]||event.ctrlKey||event.altKey||event.metaKey)return;
  const action=event.key.toLowerCase();
  if(action==='m'&&session.mode!=='fuzzy'){event.preventDefault();clearTap();addFuzzy()}
- if(action==='f'&&session.reveal){const e=session.entries[session.pos];st.saved[e.key]=brief(e.word);persist();flash('已收藏')}
 });
 function speak(t){if(!window.speechSynthesis){notify('此浏览器未提供语音朗读');return}const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')notify('当前设备无法播放英语语音')};speechSynthesis.cancel();speechSynthesis.speak(u)}
 let lastPointer='';
@@ -324,12 +434,22 @@ document.addEventListener('click',e=>{
   }
   st.selected=Number(b.dataset.volume);persist();render();start('learn');return
  }
- if(b.hasAttribute('data-forget')){delete st.fuzzy[b.dataset.forget];persist();render();notify('已从模糊单词移除');return}
- if(b.dataset.remove){delete st.saved[b.dataset.remove];persist();render();return}
+ if(b.hasAttribute('data-undo-fuzzy')){
+  delete st.fuzzy[b.dataset.undoFuzzy];persist();
+  if(session){flash('已撤销');$('#sheet')?.focus()}else{syncResult(b.dataset.undoFuzzy);notify('已撤销')}
+  return
+ }
+ if(b.dataset.mark){
+  const word=lookupWord(b.dataset.mark);if(word)markFuzzy(b.dataset.mark,word);return
+ }
+ if(b.hasAttribute('data-forget')){delete st.fuzzy[b.dataset.forget];persist();syncResult(b.dataset.forget);notify('已从模糊单词移除');return}
  const a=b.dataset.act;if(!a)return;
  if(['learn','review','fuzzy'].includes(a))return start(a);
  if(a==='backup'){backupMenu();return}
- if(a==='checkUpdate'){localApp?.checkUpdate();return}
+ if(a==='continueGroup')return start('learn');
+ if(a==='moreFuzzy'){fuzzyLimit+=20;render();return}
+ if(a==='moreWords'){searchLimit+=20;searchWords();return}
+ if(a==='retrySearch')return searchWords();
  if(a==='close')return dialog.close();if(a==='dailySound')return speak(pick()[0]);
  if(a==='goal'){show('<h2>每日新词目标</h2><form id="goal"><label>每天学习 <input type="number" min="1" max="200" required value="'+st.goal+'"> 个新词</label><div class="actions"><button class="primary">保存目标</button></div></form>');$('#goal').onsubmit=e=>{e.preventDefault();st.goal=Number($('#goal input').value);persist();dialog.close()};return}
 });
@@ -343,7 +463,7 @@ render();
 
 // A short, clipped wash begins at the contact point. The study sheet owns its gestures.
 function pressFeedback(event){
- const control=event.target.closest('button:not(#sheet),nav a,.swap,a.soft,.counts a');
+ const control=event.target.closest('button:not(#sheet),nav a,.swap,a.soft,.counts a,.mobile-shortcuts a,.result-row summary');
  if(!control||control.disabled||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
  const box=control.getBoundingClientRect();
  const wash=document.createElement('span'),ink=document.createElement('i');

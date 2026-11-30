@@ -15,7 +15,7 @@ const ProgressBackup=(()=>{
   map('days',(k,n)=>/^\d{4}-\d\d-\d\d$/.test(k)&&integer(n));
   map('saved',(k,w)=>ref(k)&&word(w));
   map('due',(k,v)=>ref(k)&&plain(v)&&integer(v.interval,90)&&integer(v.at,8640000000000000)&&word(v.word));
-  map('fuzzy',(k,v)=>plain(v)&&ref(v.key)&&word(v.word)&&k==='w:'+v.word.name.trim().toLowerCase());
+  map('fuzzy',(k,v)=>plain(v)&&word(v.word)&&(ref(v.key)||(v.key==='api:'+v.word.name.trim().toLowerCase()&&/^api:[a-z][a-z ’'-]{0,79}$/.test(v.key)&&(!v.word.example||(Array.isArray(v.word.example)&&v.word.example.every(t=>typeof t==='string')))))&&k==='w:'+v.word.name.trim().toLowerCase());
   return Object.fromEntries(['selected','goal','cursor','days','due','saved','fuzzy'].map(k=>[k,data[k]]))
  }
  function encode(data,books){

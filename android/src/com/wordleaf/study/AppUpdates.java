@@ -29,11 +29,11 @@ final class AppUpdates {
     private void background(String status, Work work) {
         if (busy) return;
         busy = true;
-        message(status);
+        if (status != null) message(status);
         new Thread(() -> {
             Runnable next;
             try { next = work.run(); }
-            catch (Exception e) { next = () -> message("更新未完成，请检查网络后重试。"); }
+            catch (Exception e) { next = () -> { if (status != null) message("更新未完成，请检查网络后重试。"); }; }
             Runnable result = next;
             activity.runOnUiThread(() -> {
                 busy = false;
@@ -66,7 +66,7 @@ final class AppUpdates {
         return false;
     }
     void check() {
-        background("正在检查新版本…", () -> {
+        background(null, () -> {
             HttpsURLConnection connection=connect(API);
             JSONObject release;
             try (InputStream input=connection.getInputStream(); ByteArrayOutputStream bytes=new ByteArrayOutputStream()) {
@@ -76,7 +76,7 @@ final class AppUpdates {
             if (!tag.matches("v[0-9]+\\.[0-9]+\\.[0-9]+")) throw new IOException("Invalid version");
             String version=tag.substring(1);
             String current=activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;
-            if (!newer(version,current)) return () -> message("当前已是最新版本 v"+current);
+            if (!newer(version,current)) return () -> {};
             JSONArray assets=release.getJSONArray("assets");
             String name="Wordleaf-"+version+".apk";
             String url="https://github.com/hecongnan/wordleaf/releases/download/"+tag+"/"+name;

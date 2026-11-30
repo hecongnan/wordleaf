@@ -24,6 +24,8 @@ Android 构建需要 Linux、JDK 17 或 21、Python 3、Android SDK Platform 35 
 - 双语例句：[English Vocabulary](https://github.com/KyleBing/english-vocabulary)，许可见 [examples-LICENSE.txt](web/examples-LICENSE.txt)
 - 新东方六级乱序版：[30 课时公开词表](https://lzctuhao-iqjxs8f9-lzctuhao.4everland.app/2021/0704/folder-ganhuo/xdflevel6/)
 
+在线英文查词由 [FreeDictionaryAPI.com](https://freedictionaryapi.com/) 提供。词条来自 [Wiktionary](https://en.wiktionary.org/)，遵循 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)。搜索结果按词性整理释义，并在可用时显示中文译词。
+
 ## 学习记录备份与升级验证
 
 首页底部的「学习记录备份」支持导出 JSON、选择文件预览、确认导入和恢复到上次导入前。请将文件保存至应用目录外。备份包含学习记录、每日目标和词书标识；词库随应用提供。导入会替换当前设备的学习记录。网页和 Android 使用相同的文件格式。
