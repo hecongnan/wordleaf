@@ -114,13 +114,15 @@ public final class MainActivity extends Activity {
                 if ("https".equals(uri.getScheme()) && "freedictionaryapi.com".equals(uri.getHost())
                         && !request.isForMainFrame() && "GET".equals(request.getMethod())
                         && path != null && path.startsWith("/api/v1/entries/en/")) return null;
+                if ("https".equals(uri.getScheme()) && "api.mymemory.translated.net".equals(uri.getHost())
+                        && !request.isForMainFrame() && "GET".equals(request.getMethod()) && "/get".equals(path)) return null;
                 if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
                         && path != null && path.matches("/[A-Za-z0-9_.-]+")) {
                     String name = path.substring(1);
                     try {
                         WebResourceResponse response = new WebResourceResponse(mime(name), "UTF-8", getAssets().open(name));
                         if ("index.html".equals(name)) response.setResponseHeaders(java.util.Collections.singletonMap(
-                            "Content-Security-Policy", "default-src 'self'; connect-src 'self' https://freedictionaryapi.com; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'"));
+                            "Content-Security-Policy", "default-src 'self'; connect-src 'self' https://freedictionaryapi.com https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'"));
                         return response;
                     } catch (IOException ignored) { /* Return the local 404 below. */ }
                 }

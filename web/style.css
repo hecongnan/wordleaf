@@ -140,3 +140,15 @@ body .wash i{background:radial-gradient(ellipse at 28% 34%,transparent 16%,curre
  #mobile-menu[open]{animation:menu-arrive .2s ease-out}
  @keyframes menu-arrive{from{transform:translateX(-100%)}to{transform:translateX(0)}}
 }
+
+.review-group summary{cursor:pointer;min-height:44px;align-content:center;font-weight:600}
+.review-group ul{list-style:none;margin:6px 0 0;padding:0;max-height:48vh;overflow:auto}
+.review-group li{display:flex;justify-content:space-between;gap:1rem;padding:.65rem 0;border-top:1px solid var(--hair)}
+.review-group li small{white-space:nowrap;color:#526455}
+.online-match:not(:empty){margin:0 0 .75rem}
+
+#book-info{position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,560px);max-width:none;box-sizing:border-box;max-height:88dvh;overflow:auto;border-radius:26px 26px 0 0;padding:22px 24px calc(20px + env(safe-area-inset-bottom));background:#fafbf7}
+#book-info-close{float:right;min-width:44px;min-height:44px}
+#book-info-title{margin:.45rem 54px 1rem 0}
+#book-info-start{width:100%;min-height:46px}
+@media(prefers-reduced-motion:no-preference){#book-info[open]{animation:book-info-in .18s ease-out}@keyframes book-info-in{from{transform:translateY(25%);opacity:.45}to{transform:translateY(0);opacity:1}}}
