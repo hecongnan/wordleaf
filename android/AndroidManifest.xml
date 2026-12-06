@@ -1,13 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.wordleaf.study" android:versionCode="9" android:versionName="1.3.2">
+    package="com.wordleaf.study" android:versionCode="10" android:versionName="1.3.3">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
     <application android:label="词叶 Wordleaf" android:icon="@drawable/leaf"
         android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules" android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <provider android:name=".UpdateFile" android:authorities="com.wordleaf.study.updates" android:exported="false" android:grantUriPermissions="true"/>
-        <activity android:name=".MainActivity" android:exported="true">
+        <provider android:name=".UpdateFile" android:authorities="com.wordleaf.study.updates" android:exported="false">
+            <grant-uri-permission android:path="/update.apk"/>
+        </provider>
+        <activity android:name=".MainActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

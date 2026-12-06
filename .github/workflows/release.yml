@@ -1,0 +1,51 @@
+name: Verify published release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Verify tag, version code, signatures and alignment
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          source scripts/android-build-env.sh || true
+          sdkmanager "platforms;android-$ANDROID_PLATFORM_VERSION" "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
+          source scripts/android-build-env.sh
+          version=${RELEASE_TAG#v}
+          manifest=android/AndroidManifest.xml
+          grep -F "android:versionName=\"$version\"" "$manifest"
+          version_code=$(sed -nE 's/.*android:versionCode="([0-9]+)".*/\1/p' "$manifest")
+          [[ "$version_code" =~ ^[0-9]+$ ]]
+          previous=$(git tag --merged HEAD^ --list 'v*' --sort=-version:refname | sed -n '1p')
+          if [[ -n "$previous" ]]; then
+            previous_code=$(git show "${previous}:$manifest" | sed -nE 's/.*android:versionCode="([0-9]+)".*/\1/p')
+            [[ "$previous_code" =~ ^[0-9]+$ && "$version_code" -gt "$previous_code" ]]
+          fi
+          apk="Wordleaf-$version.apk"
+          gh release download "$RELEASE_TAG" -p "$apk" -p Wordleaf-Desktop.html -D build/release
+          "$tools/zipalign" -c 4 "build/release/$apk"
+          "$tools/apksigner" verify --min-sdk-version "$ANDROID_MIN_API" "build/release/$apk"
+          "$tools/aapt2" dump badging "build/release/$apk" | grep -F "versionCode='$version_code' versionName='$version'"
+          cd build/release
+          sha256sum "$apk" Wordleaf-Desktop.html > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-sha256
+          path: build/release/SHA256SUMS

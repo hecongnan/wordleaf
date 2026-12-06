@@ -15,7 +15,7 @@ public final class UpdateFile extends ContentProvider {
     static final Uri URI = Uri.parse("content://com.wordleaf.study.updates/update.apk");
     @Override public boolean onCreate() { return true; }
     private File file(Uri uri) {
-        if (!URI.equals(uri)) throw new IllegalArgumentException("Unknown file");
+        if (getContext() == null || !URI.equals(uri)) throw new IllegalArgumentException("Unknown file");
         return new File(getContext().getCacheDir(), "update.apk");
     }
     @Override public String getType(Uri uri) { file(uri); return "application/vnd.android.package-archive"; }

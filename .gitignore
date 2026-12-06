@@ -5,3 +5,7 @@
 *.apk
 *.idsig
 .env
+__pycache__/
+.DS_Store
+*.pem
+*.pk8

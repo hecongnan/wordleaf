@@ -1,7 +1,9 @@
 """Normalize web wordbooks using the local english-vocabulary JSONL files."""
 import argparse
 import json
+import os
 import re
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -40,7 +42,7 @@ def key(s):
 def reference(directory):
     index = defaultdict(list)
     for path in sorted(directory.glob('*.jsonl')):
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             row = json.loads(line)
             senses = [(key(t['translation']), label(t.get('type', '')))
                       for t in row['translations']]
@@ -52,7 +54,12 @@ def reference(directory):
 
 phrase = re.compile(r"(?<![a-zA-Z])([A-Za-z][\w'-]*(?: [A-Za-z][\w'-]*)*[!?]?)\s*:+\s*", re.ASCII)
 suffix = re.compile(r'\(([^()]+)\)')
-prefix = re.compile(r'^(adj|adv|n|vt|vi|v|prep|conj|int|pron|num|aux|abbr)\.(?!/)\s*')
+abbreviations = '|'.join(sorted(tags | {'int'}, key=lambda tag: (-len(tag), tag)))
+pos_pattern = rf'(?:{abbreviations})\.'
+prefix = re.compile(rf'^({pos_pattern}(?:/{pos_pattern})*|短语)\s*')
+separate = re.compile(rf'(?<=[\u3400-\u9fff；;。，）)])\s*(?={pos_pattern})')
+ocr = re.compile(r'(?<=\s)[AIC]?(?:\s*<)(?=[；;，,。\s]|$)|(?<=\s)[AC](?=[；;，,。]|$)')
+
 
 
 def split_text(text, book):
@@ -62,7 +69,7 @@ def split_text(text, book):
             text = head[1].strip() + '：' + phrase.sub(r'\n\1：', text[head.end():])
         else:
             text = phrase.sub(r'\n\1：', text)
-    text = re.sub(r'[;；]\s*(?=(?:adj|adv|n|vt|vi|v)\.)', '\n', text)
+    text = separate.sub('\n', text)
     for row in text.splitlines():
         row = row.strip()
         if not row:
@@ -82,7 +89,17 @@ def split_text(text, book):
                     start = end
             row = row[start:].strip()
         if row:
-            yield prefix.sub(lambda m: label(m[1]) + ' ', row)
+            first = prefix.match(row)
+            if first:
+                part = first[1] if first[1] == '短语' else label(first[1])
+                meaning = row[first.end():]
+                while (same := prefix.match(meaning)) and same[1] == first[1]:
+                    meaning = meaning[same.end():]
+                if meaning:
+                    yield part + ' ' + meaning
+            else:
+                yield row
+
 
 
 # Reviewed senses for which the reference editions disagree or omit a type.
@@ -107,12 +124,14 @@ def normalize(word, index, book):
     aligned = [r for r in refs if [k for k, _ in r] == keys]
     rows = []
     for i, text in enumerate(original):
+        if book == 'KaoYan_3_T':
+            text = ocr.sub('', text).strip()
         possible = ({r[i][1] for r in aligned} if aligned else
                     {pos for r in refs for k, pos in r if k == keys[i]})
         possible.discard('')
         if len(possible) > 1 and possible <= {'v.', 'vt.', 'vi.'}:
             possible = {'v.'}
-        if len(possible) == 1:
+        if len(possible) == 1 and not prefix.match(text):
             text = possible.pop() + ' ' + text
         elif not prefix.match(text) and (not suffix.search(text) or word['name'] == 'kiosk') and not re.search(r'[:：]', text):
             lemma = word['name'].lower()
@@ -127,12 +146,76 @@ def normalize(word, index, book):
     word['trans'] = rows
 
 
-if __name__ == '__main__':
+def normalize_book(words, index, book):
+    entries = {}
+    removed = {}
+    renamed = {}
+    for offset, word in enumerate(words):
+        original = word['name']
+        name = re.sub(r'[；;… ]+$', '', original.strip())
+        if name != original:
+            renamed[original] = name
+            word['name'] = name
+        normalize(word, index, book)
+        if word.get('example') and word['example'][0].startswith('{') and 'COLLOINEXA' in word['example'][0]:
+            word['example'][0] = '; '.join(json.loads(word['example'][0])['COLLOINEXA'])
+        for key in ('usphone', 'ukphone'):
+            if word.get(key, '').startswith('也作'):
+                word.pop(key)
+        lemma = name.lower().replace('’', "'")
+        if lemma in entries:
+            position, entry = entries[lemma]
+            removed[offset] = position
+            entry['trans'] = list(dict.fromkeys(entry['trans'] + word['trans']))
+            for key in ('usphone', 'ukphone', 'example'):
+                if not entry.get(key) and word.get(key):
+                    entry[key] = word[key]
+        else:
+            word['trans'] = list(dict.fromkeys(word['trans']))
+            entries[lemma] = (len(entries), word)
+    return [word for _, word in entries.values()], removed, renamed
+
+
+def write_atomic(path, text):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as temp:
+        temp.write(text)
+    try:
+        os.chmod(temp.name, path.stat().st_mode if path.exists() else 0o644)
+        os.replace(temp.name, path)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('reference_dir', type=Path)
-    index = reference(parser.parse_args().reference_dir)
+    parser.add_argument('reference_dir', type=Path, nargs='?')
+    parser.add_argument('--check', action='store_true')
+    parser.add_argument('--record-migration', type=Path, help='Record old-to-new indices when merging a pristine catalog')
+    args = parser.parse_args()
+    if args.check and args.record_migration:
+        parser.error('--check cannot write a migration')
+    index = reference(args.reference_dir) if args.reference_dir else {}
+    migration = {}
+    changed = []
     for path in sorted((Path(__file__).resolve().parents[1] / 'web').glob('*.json')):
-        words = json.loads(path.read_text())
-        for word in words:
-            normalize(word, index, path.stem)
-        path.write_text(json.dumps(words, ensure_ascii=False, separators=(',', ':')))
+        before = path.read_text(encoding='utf-8')
+        words, removed, renamed = normalize_book(json.loads(before), index, path.stem)
+        if removed or renamed:
+            migration[path.stem] = {'removed': removed, 'renamed': renamed}
+        after = json.dumps(words, ensure_ascii=False, separators=(',', ':'))
+        if before == after:
+            continue
+        changed.append(path.name)
+        if not args.check:
+            write_atomic(path, after)
+    if args.record_migration:
+        if not migration:
+            parser.error('No catalog changes to record')
+        write_atomic(args.record_migration, 'const catalogMigration = '+json.dumps(migration, ensure_ascii=False, indent=1)+';\n')
+    if changed:
+        print('Changed wordbooks:', ', '.join(changed))
+    return int(args.check and bool(changed))
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

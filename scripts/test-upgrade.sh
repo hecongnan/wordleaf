@@ -3,25 +3,33 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 : "${OLD_APK:?}" "${NEW_APK:?}" "${TEST_KEYSTORE:?}" "${TEST_STORE_PASS:?}"
-bt="${ANDROID_BUILD_TOOLS:-${ANDROID_HOME:?}/build-tools/35.0.0}"
-platform="${ANDROID_PLATFORM_JAR:-${ANDROID_HOME}/platforms/android-35/android.jar}"
+source scripts/android-build-env.sh
+: "${BASELINE_VERSION:?Set the baseline version used for the fixture}"
 device="${ANDROID_SERIAL:?Select a dedicated emulator}"
 adb=(adb -s "$device")
 [[ $("${adb[@]}" shell getprop ro.kernel.qemu 2>/dev/null | tr -d '\r') == 1 ]] || { echo 'A disposable emulator is required'; exit 1; }
 if "${adb[@]}" shell pm list packages | tr -d '\r' | grep -qx 'package:com.wordleaf.study';then echo "Use a clean emulator";exit 1;fi
 mkdir -p build
 stage=$(mktemp -d build/probe.XXXXXX)
-trap 'rm -rf "$stage"' EXIT
+cleanup(){
+    status=$?
+    if [[ $status != 0 ]]; then
+        "${adb[@]}" logcat -d > build/upgrade-logcat.txt || true
+        cp "$stage"/*.txt build/ 2>/dev/null || true
+    fi
+    rm -rf "$stage"
+}
+trap cleanup EXIT
 mkdir "$stage/classes"
-javac --release 8 -cp "$platform" -d "$stage/classes" tests/android/UpgradeProbe.java
+javac --release 8 -encoding UTF-8 -cp "$platform" -d "$stage/classes" tests/android/UpgradeProbe.java
 jar cf "$stage/classes.jar" -C "$stage/classes" .
-java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --lib "$platform" --min-api 26 --output "$stage" "$stage/classes.jar"
-"$bt/aapt2" link --manifest tests/android/AndroidManifest.xml -I "$platform" -o "$stage/probe.apk"
-jar uf "$stage/probe.apk" -C "$stage" classes.dex
-"$bt/zipalign" -f 4 "$stage/probe.apk" "$stage/probe-aligned.apk"
-java -jar "$bt/lib/apksigner.jar" sign --ks "$TEST_KEYSTORE" --ks-pass env:TEST_STORE_PASS --out "$stage/test.apk" "$stage/probe-aligned.apk"
+java -cp "$tools/lib/d8.jar" com.android.tools.r8.D8 --lib "$platform" --release --min-api "$ANDROID_MIN_API" --output "$stage" "$stage/classes.jar"
+"$tools/aapt2" link --manifest tests/android/AndroidManifest.xml -I "$platform" -o "$stage/probe.apk"
+python3 scripts/package-dex.py "$stage/probe.apk" "$stage/classes.dex"
+"$tools/zipalign" -f 4 "$stage/probe.apk" "$stage/probe-aligned.apk"
+java -jar "$tools/lib/apksigner.jar" sign --ks "$TEST_KEYSTORE" --ks-pass env:TEST_STORE_PASS --out "$stage/test.apk" "$stage/probe-aligned.apk"
 run_probe(){
- "${adb[@]}" shell am instrument -w -e phase "$1" com.wordleaf.probe/.UpgradeProbe | tr -d '\r' > "$stage/$1.txt"
+ "${adb[@]}" shell am instrument -w -e phase "$1" -e baseline "$BASELINE_VERSION" com.wordleaf.probe/.UpgradeProbe | tr -d '\r' > "$stage/$1.txt"
  cat "$stage/$1.txt"
  grep -q 'status=PASS' "$stage/$1.txt"
 }
@@ -30,5 +38,7 @@ run_probe(){
 run_probe seed
 "${adb[@]}" install -r "$NEW_APK"
 run_probe verify
-diff <(grep 'snapshot=' "$stage/seed.txt") <(grep 'snapshot=' "$stage/verify.txt")
+grep -E '^INSTRUMENTATION_RESULT: snapshot=.+' "$stage/seed.txt" > "$stage/seed-snapshot.txt"
+grep -E '^INSTRUMENTATION_RESULT: snapshot=.+' "$stage/verify.txt" > "$stage/verify-snapshot.txt"
+diff "$stage/seed-snapshot.txt" "$stage/verify-snapshot.txt"
 echo 'Upgrade preserved the snapshot and the next flashcard.'

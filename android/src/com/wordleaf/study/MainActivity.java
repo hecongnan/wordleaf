@@ -1,148 +1,242 @@
 package com.wordleaf.study;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
-    private static final String HOST = "appassets.androidplatform.net";
-    private static final String START = "https://" + HOST + "/index.html";
-    private WebView browser;
-    private AppUpdates updates;
-    private static final int PICK_BACKUP = 209, WRITE_BACKUP = 210;
-    private android.webkit.ValueCallback<Uri[]> picked;
-    private java.io.File pendingExport() { return new java.io.File(getCacheDir(), "pending-export.json"); }
-    private void backupError() {
-        android.widget.Toast.makeText(this, "无法读写备份文件，请重新选择位置。", android.widget.Toast.LENGTH_LONG).show();
-    }
-    public final class LocalApp {
-        @android.webkit.JavascriptInterface public void exportBackup(String json, String name) {
-            try (java.io.FileOutputStream out = new java.io.FileOutputStream(pendingExport())) {
-                out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            } catch (IOException e) { runOnUiThread(() -> backupError()); return; }
-            runOnUiThread(() -> {
-                Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, name);
-                try { startActivityForResult(save, WRITE_BACKUP); }
-                catch (android.content.ActivityNotFoundException e) { pendingExport().delete(); backupError(); }
-            });
-        }
-        @android.webkit.JavascriptInterface public String readProgress() {
-            return getSharedPreferences("learning", MODE_PRIVATE).getString("snapshot", "");
-        }
-        @android.webkit.JavascriptInterface public boolean saveProgress(String value) {
-            try {
-                org.json.JSONObject data = new org.json.JSONObject(value);
-                if (!data.has("cursor") || !data.has("days")) return false;
-                return getSharedPreferences("learning", MODE_PRIVATE).edit().putString("snapshot", value).commit();
-            } catch (org.json.JSONException e) { return false; }
-        }
+    static final String TAG = "Wordleaf";
+    static final String HOST = "wordleaf.app";
+    static final String START = "https://" + HOST + "/index.html";
+    private static final int PICK_BACKUP = 204;
+    static final int WRITE_BACKUP = 205;
+    private static final int PAPER = Color.rgb(248, 249, 245);
+    private static final Set<String> ASSETS = new HashSet<>(Arrays.asList(
+        "index.html", "app.js", "backup.js", "catalog.js", "catalog-migration.js", "dictionary.js", "state.js", "study.js", "views.js", "backup-ui.js", "style.css", "CET4_T.json", "CET6_T.json",
+        "Level4luan_2_T.json", "Level8luan_2_T.json", "KaoYan_3_T.json",
+        "XDF_CET6_Luan.json", "HongBao_2026.json", "examples-LICENSE.txt"));
+    private static final Pattern DICTIONARY = Pattern.compile("/api/v1/entries/en/[a-z][a-z '\u2019-]{0,79}");
+    private static final Map<String, String> SECURITY_HEADERS;
+    static {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://freedictionaryapi.com https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+        headers.put("X-Content-Type-Options", "nosniff");
+        headers.put("Referrer-Policy", "no-referrer");
+        SECURITY_HEADERS = Collections.unmodifiableMap(headers);
     }
 
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request == PICK_BACKUP && picked != null) {
-            picked.onReceiveValue(result == RESULT_OK && data != null && data.getData() != null ? new Uri[]{data.getData()} : null);
-            picked = null;
+    private WebView browser;
+    private AppUpdates updates;
+    private BackupExport backup;
+    private ValueCallback<Uri[]> picked;
+    private TextToSpeech speech;
+    private volatile boolean speechReady;
+    private String insetScript = "";
+
+    private static final class LocalApp {
+        private final WeakReference<MainActivity> owner;
+        private final ProgressStore progress;
+        private final String version;
+
+        LocalApp(MainActivity activity, String version) {
+            owner = new WeakReference<>(activity);
+            progress = new ProgressStore(activity.getApplicationContext());
+            this.version = version;
         }
-        if (request == WRITE_BACKUP) {
-            if (result != RESULT_OK || data == null || data.getData() == null) { pendingExport().delete(); return; }
-            final Uri uri = data.getData();
-            new Thread(() -> {
-                try (java.io.InputStream in = new java.io.FileInputStream(pendingExport());
-                     java.io.OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                    if (out == null) throw new IOException("Missing output");
-                    byte[] buf = new byte[16384]; int count;
-                    while ((count = in.read(buf)) != -1) out.write(buf, 0, count);
-                } catch (IOException | SecurityException e) { runOnUiThread(this::backupError); return; }
-                finally { pendingExport().delete(); }
-                runOnUiThread(() -> android.widget.Toast.makeText(this, "备份文件已保存", android.widget.Toast.LENGTH_SHORT).show());
-            }, "wordleaf-export").start();
+
+        @JavascriptInterface public String readProgress() { return progress.read(); }
+        @JavascriptInterface public boolean saveProgress(String value) { return progress.save(value); }
+        @JavascriptInterface public String versionName() { return version; }
+
+        @JavascriptInterface public void checkUpdate() {
+            MainActivity activity = owner.get();
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) activity.updates.check();
+            });
         }
-        if (request == AppUpdates.INSTALL_ACCESS) updates.afterSettings();
+
+        @JavascriptInterface public boolean speak(String word) {
+            MainActivity activity = owner.get();
+            if (activity == null || !activity.speechReady || word == null || word.length() > 256) return false;
+            activity.runOnUiThread(() -> {
+                if (activity.speech != null) activity.speech.speak(word, TextToSpeech.QUEUE_FLUSH, null, "wordleaf");
+            });
+            return true;
+        }
+
+        @JavascriptInterface public void exportBackup(String json, String name) {
+            MainActivity activity = owner.get();
+            if (activity != null) activity.backup.start(json, name);
+        }
     }
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        backup = new BackupExport(this, state);
+        updates = new AppUpdates(this);
         browser = new WebView(this);
-        browser.setBackgroundColor(Color.rgb(248, 249, 245));
-        getWindow().getDecorView().setSystemUiVisibility(
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        android.widget.FrameLayout content = new android.widget.FrameLayout(this);
-        content.setBackgroundColor(Color.rgb(248, 249, 245));
-        content.addView(browser);
+        browser.setBackgroundColor(PAPER);
+        configureWindow();
+        configureBrowser();
+        speech = new TextToSpeech(this, status -> runOnUiThread(() -> {
+            if (status == TextToSpeech.SUCCESS && speech != null) {
+                Set<Voice> voices = speech.getVoices();
+                if (voices != null) {
+                    Voice voice = voices.stream()
+                        .filter(candidate -> !candidate.isNetworkConnectionRequired() &&
+                            "en".equals(candidate.getLocale().getLanguage()))
+                        .min((a, b) -> Boolean.compare(!Locale.US.equals(a.getLocale()), !Locale.US.equals(b.getLocale())))
+                        .orElse(null);
+                    speechReady = voice != null && speech.setVoice(voice) == TextToSpeech.SUCCESS;
+                }
+            }
+        }));
+        setContentView(browser);
+        browser.requestApplyInsets();
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+        browser.loadUrl(START);
+    }
+
+    @SuppressWarnings("deprecation") // Android 26–29 use the system UI flags.
+    private void configureWindow() {
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(PAPER);
+            getWindow().setNavigationBarColor(PAPER);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(light, light);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
         if (Build.VERSION.SDK_INT >= 35) {
-            content.setOnApplyWindowInsetsListener((view, insets) -> {
-                android.graphics.Insets bars = insets.getInsets(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-                return WindowInsets.CONSUMED;
+            browser.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                float density = getResources().getDisplayMetrics().density;
+                insetScript = "['top','right','bottom','left'].forEach((s,i)=>document.documentElement.style.setProperty('--android-safe-'+s,[" +
+                    (safe.top / density) + "," + (safe.right / density) + "," +
+                    (safe.bottom / density) + "," + (safe.left / density) + "][i]+'px'))";
+                applyInsets(view);
+                return insets;
             });
         }
+    }
+
+    private void applyInsets(View view) {
+        if (view == browser && !insetScript.isEmpty()) browser.evaluateJavascript(insetScript, null);
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (PackageManager.NameNotFoundException e) {
+            Log.w(TAG, "Cannot read installed version", e);
+            return "";
+        }
+    }
+
+    private void configureBrowser() {
         WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        updates = new AppUpdates(this);
-        browser.addJavascriptInterface(new LocalApp(), "WordleafLocal");
-        browser.setWebChromeClient(new android.webkit.WebChromeClient() {
-            @Override public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> callback, FileChooserParams params) {
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        browser.addJavascriptInterface(new LocalApp(this, versionName()), "WordleafLocal");
+        browser.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (picked != null) picked.onReceiveValue(null);
                 picked = callback;
-                try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP); }
-                catch (android.content.ActivityNotFoundException e) { picked.onReceiveValue(null); picked=null; backupError(); }
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_BACKUP);
+                } catch (ActivityNotFoundException e) {
+                    picked.onReceiveValue(null);
+                    picked = null;
+                    Toast.makeText(MainActivity.this, "无法打开文件选择器", Toast.LENGTH_SHORT).show();
+                }
                 return true;
             }
         });
         browser.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) { applyInsets(view); }
+
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String path = uri.getPath();
-                if ("https".equals(uri.getScheme()) && "freedictionaryapi.com".equals(uri.getHost())
-                        && !request.isForMainFrame() && "GET".equals(request.getMethod())
-                        && path != null && path.startsWith("/api/v1/entries/en/")) return null;
-                if ("https".equals(uri.getScheme()) && "api.mymemory.translated.net".equals(uri.getHost())
-                        && !request.isForMainFrame() && "GET".equals(request.getMethod()) && "/get".equals(path)) return null;
-                if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
-                        && path != null && path.matches("/[A-Za-z0-9_.-]+")) {
-                    String name = path.substring(1);
-                    try {
-                        WebResourceResponse response = new WebResourceResponse(mime(name), "UTF-8", getAssets().open(name));
-                        if ("index.html".equals(name)) response.setResponseHeaders(java.util.Collections.singletonMap(
-                            "Content-Security-Policy", "default-src 'self'; connect-src 'self' https://freedictionaryapi.com https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'"));
-                        return response;
-                    } catch (IOException ignored) { /* Return the local 404 below. */ }
+                if ("GET".equals(request.getMethod()) && path != null) {
+                    if (!request.isForMainFrame() &&
+                        ((origin(uri, "freedictionaryapi.com") && DICTIONARY.matcher(path).matches()) ||
+                         (origin(uri, "api.mymemory.translated.net") && "/get".equals(path)))) return null;
+                    if (origin(uri, HOST) && path.startsWith("/") && ASSETS.contains(path.substring(1))) {
+                        String name = path.substring(1);
+                        try {
+                            return new WebResourceResponse(mime(name), "UTF-8", 200, "OK",
+                                SECURITY_HEADERS, getAssets().open(name));
+                        } catch (IOException e) { Log.w(TAG, "Missing bundled asset", e); }
+                    }
                 }
-                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null,
-                    new ByteArrayInputStream(new byte[0]));
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                    SECURITY_HEADERS, new ByteArrayInputStream(new byte[0]));
             }
+
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if ("https".equals(uri.getScheme()) && HOST.equals(uri.getHost())) return false;
-                if (request.isForMainFrame() && request.hasGesture() && "https".equals(uri.getScheme())) {
-                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-                    catch (android.content.ActivityNotFoundException ignored) { }
+                if (origin(uri, HOST)) return !"/index.html".equals(uri.getPath());
+                if (request.isForMainFrame() && request.hasGesture() && "https".equals(uri.getScheme()) &&
+                    uri.getUserInfo() == null && uri.getPort() == -1) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)); }
+                    catch (ActivityNotFoundException e) { Log.w(TAG, "No browser for link", e); }
                 }
                 return true;
             }
         });
-        setContentView(content);
-        content.requestApplyInsets();
-        browser.loadUrl(START);
-        if (state == null) updates.check();
+    }
+
+    private static boolean origin(Uri uri, String host) {
+        return "https".equals(uri.getScheme()) && host.equals(uri.getEncodedAuthority());
     }
 
     private static String mime(String name) {
@@ -150,16 +244,66 @@ public final class MainActivity extends Activity {
         if (name.endsWith(".js")) return "text/javascript";
         if (name.endsWith(".css")) return "text/css";
         if (name.endsWith(".json")) return "application/json";
-        if (name.endsWith(".svg")) return "image/svg+xml";
         return "text/plain";
     }
 
-    @Override public void onBackPressed() {
-        browser.evaluateJavascript("document.querySelector('dialog[open]') && location.hash !== '#study' ? (document.querySelector('dialog[open]').close(), true) : false",
-            closed -> {
-                if ("true".equals(closed)) return;
-                if (browser.canGoBack()) browser.goBack();
-                else finish();
-            });
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (request == PICK_BACKUP && picked != null) {
+            picked.onReceiveValue(uri == null ? null : new Uri[]{uri});
+            picked = null;
+        } else if (request == WRITE_BACKUP) backup.finish(uri);
+        else if (request == AppUpdates.INSTALL_ACCESS) updates.afterSettings();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        backup.save(state);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onPause() {
+        if (browser != null) {
+            browser.evaluateJavascript("window.Wordleaf && window.Wordleaf.flush()", null);
+            browser.onPause();
+        }
+        if (speech != null) speech.stop();
+        super.onPause();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (browser != null) browser.onResume();
+    }
+
+    @Override protected void onDestroy() {
+        if (picked != null) {
+            picked.onReceiveValue(null);
+            picked = null;
+        }
+        speechReady = false;
+        if (speech != null) {
+            speech.shutdown();
+            speech = null;
+        }
+        if (browser != null) {
+            browser.removeJavascriptInterface("WordleafLocal");
+            if (browser.getParent() instanceof ViewGroup) ((ViewGroup) browser.getParent()).removeView(browser);
+            browser.destroy();
+            browser = null;
+        }
+        super.onDestroy();
+    }
+
+    @SuppressWarnings("deprecation") // Android 26–32 use this callback.
+    @Override public void onBackPressed() { handleBack(); }
+
+    private void handleBack() {
+        if (browser == null) return;
+        browser.evaluateJavascript("window.Wordleaf && window.Wordleaf.back()", handled -> {
+            if (browser == null || "true".equals(handled)) return;
+            if (browser.canGoBack()) browser.goBack();
+            else finish();
+        });
     }
 }
