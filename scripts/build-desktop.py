@@ -52,7 +52,7 @@ def build():
     page = insert(page, "</html>", f"<!-- Examples license\n{license_text}\n-->\n</html>")
     target = ROOT / "build" / "Wordleaf-Desktop.html"
     target.parent.mkdir(exist_ok=True)
-    target.write_text(page, encoding="utf-8")
+    target.write_text(page, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

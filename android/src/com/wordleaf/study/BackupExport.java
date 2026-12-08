@@ -34,7 +34,8 @@ final class BackupExport {
         String filename = state == null ? null : state.getString("pendingExport");
         if (filename != null && filename.matches(PREFIX + "[0-9]+\\.json")) {
             pending = new File(context.getCacheDir(), filename);
-            busy = pending.isFile();
+            if (pending.isFile()) busy = true;
+            else pending = null;
         }
         DISK.execute(() -> {
             File[] files = context.getCacheDir().listFiles((dir, name) -> name.startsWith(PREFIX));

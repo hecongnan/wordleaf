@@ -45,6 +45,10 @@ final class AppUpdates {
     private final Activity activity;
     private final SharedPreferences pending;
     private boolean busy;
+    private volatile boolean destroyed;
+    private volatile HttpsURLConnection activeConnection;
+    private volatile AtomicBoolean activeCancel;
+    private AlertDialog prompt;
 
     AppUpdates(Activity activity) {
         this.activity = activity;
@@ -52,7 +56,7 @@ final class AppUpdates {
         new Thread(() -> {
             try {
                 String installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
-                if (installed.equals(pending.getString("version", ""))) {
+                if (installed != null && installed.equals(pending.getString("version", ""))) {
                     apk().delete();
                     pending.edit().clear().apply();
                 }
@@ -67,25 +71,75 @@ final class AppUpdates {
         }, "wordleaf-update-cleanup").start();
     }
 
+    void destroy() {
+        destroyed = true;
+        AtomicBoolean cancelled = activeCancel;
+        activeCancel = null;
+        if (cancelled != null) cancelled.set(true);
+        disconnectActive();
+        dismissPrompt();
+    }
+
+    private void showPrompt(AlertDialog dialog) {
+        dismissPrompt();
+        if (destroyed || activity.isFinishing() || activity.isDestroyed()) return;
+        prompt = dialog;
+        dialog.setOnDismissListener(d -> { if (prompt == d) prompt = null; });
+        dialog.show();
+    }
+
+    private void dismissPrompt() {
+        AlertDialog dialog = prompt;
+        prompt = null;
+        if (dialog != null && dialog.isShowing()) {
+            try { dialog.dismiss(); }
+            catch (RuntimeException e) { Log.w(MainActivity.TAG, "Cannot dismiss update dialog", e); }
+        }
+    }
+
+    private void clearConnection(HttpsURLConnection connection) {
+        if (activeConnection == connection) activeConnection = null;
+    }
+
+    private void disconnectActive() {
+        HttpsURLConnection connection = activeConnection;
+        activeConnection = null;
+        if (connection == null) return;
+        new Thread(() -> {
+            try { connection.disconnect(); }
+            catch (RuntimeException e) { Log.w(MainActivity.TAG, "Cannot disconnect update connection", e); }
+        }, "wordleaf-update-cancel").start();
+    }
+
+    private void cancelDownload(AtomicBoolean cancelled) {
+        if (cancelled != null) cancelled.set(true);
+        disconnectActive();
+    }
+
     private void message(String text) {
-        Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
+        if (!destroyed && !activity.isFinishing() && !activity.isDestroyed()) {
+            Toast.makeText(activity, text, Toast.LENGTH_LONG).show();
+        }
     }
 
     private interface Work { Runnable run() throws Exception; }
     private void background(Work work, Runnable done, AtomicBoolean cancelled) {
+        if (destroyed) return;
         if (busy) { message("正在处理更新，请稍候。"); return; }
         busy = true;
+        activeCancel = cancelled;
         new Thread(() -> {
             Runnable result;
             try { result = work.run(); }
             catch (Exception e) {
-                if (!cancelled.get()) Log.w(MainActivity.TAG, "Update operation failed", e);
+                if (!cancelled.get() && !destroyed) Log.w(MainActivity.TAG, "Update operation failed", e);
                 result = () -> message("更新未完成，请检查网络或重新检查更新。");
             }
             Runnable completion = result;
             activity.runOnUiThread(() -> {
+                if (activeCancel == cancelled) activeCancel = null;
                 busy = false;
-                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (destroyed || activity.isFinishing() || activity.isDestroyed()) return;
                 done.run();
                 if (!cancelled.get()) completion.run();
             });
@@ -99,15 +153,22 @@ final class AppUpdates {
              "release-assets.githubusercontent.com".equals(host) || "objects.githubusercontent.com".equals(host));
     }
 
-    private static HttpsURLConnection connect(String address) throws IOException {
+    private HttpsURLConnection connect(String address, AtomicBoolean cancelled) throws IOException {
         URL url = new URL(address);
         for (int redirects = 0; redirects <= 5; redirects++) {
+            if (cancelled.get() || destroyed) throw new IOException("Cancelled");
             if (!allowed(url)) throw new IOException("Update host not allowed");
             HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(12000);
             connection.setReadTimeout(20000);
             connection.setRequestProperty("User-Agent", "Wordleaf-Android");
+            activeConnection = connection;
+            if (cancelled.get() || destroyed) {
+                clearConnection(connection);
+                connection.disconnect();
+                throw new IOException("Cancelled");
+            }
             boolean keep = false;
             try {
                 int status = connection.getResponseCode();
@@ -118,7 +179,10 @@ final class AppUpdates {
                 }
                 url = new URL(url, target);
             } finally {
-                if (!keep) connection.disconnect();
+                if (!keep) {
+                    clearConnection(connection);
+                    connection.disconnect();
+                }
             }
         }
         throw new IOException("Too many redirects");
@@ -152,16 +216,20 @@ final class AppUpdates {
     }
 
     void check() {
+        if (destroyed) return;
         if (busy) { message("正在处理更新，请稍候。"); return; }
         message("正在检查更新…");
+        AtomicBoolean cancelled = new AtomicBoolean();
         background(() -> {
-            AtomicBoolean cancelled = new AtomicBoolean();
-            HttpsURLConnection connection = connect(API);
+            HttpsURLConnection connection = connect(API, cancelled);
             JSONObject release;
             try (InputStream input = connection.getInputStream(); ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
                 copy(input, bytes, 1024 * 1024, count -> {}, cancelled);
                 release = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
-            } finally { connection.disconnect(); }
+            } finally {
+                clearConnection(connection);
+                connection.disconnect();
+            }
             String tag = release.getString("tag_name");
             if (!tag.startsWith("v") || !VERSION.matcher(tag.substring(1)).matches()) throw new IOException("Invalid release tag");
             String version = tag.substring(1);
@@ -176,13 +244,13 @@ final class AppUpdates {
                 String digest = asset.getString("digest");
                 long size = asset.getLong("size");
                 if (!digest.matches("sha256:[0-9a-f]{64}") || size <= 0 || size > MAX_APK) throw new IOException("Invalid release asset");
-                return () -> new AlertDialog.Builder(activity).setTitle("更新至 v" + version)
+                return () -> showPrompt(new AlertDialog.Builder(activity).setTitle("更新至 v" + version)
                     .setMessage("下载约 " + ((size + 1048575) / 1048576) + " MB。系统将覆盖安装，保留本机学习记录。")
                     .setNegativeButton("稍后", null)
-                    .setPositiveButton("下载并更新", (dialog, button) -> download(url, version, digest.substring(7), size)).show();
+                    .setPositiveButton("下载并更新", (dialog, button) -> download(url, version, digest.substring(7), size)).create());
             }
             throw new IOException("Asset unavailable");
-        }, () -> {}, new AtomicBoolean());
+        }, () -> {}, cancelled);
     }
 
     private File apk() { return new File(activity.getCacheDir(), "update.apk"); }
@@ -199,9 +267,13 @@ final class AppUpdates {
         boolean compatible;
         if (Build.VERSION.SDK_INT >= 28) {
             SigningInfo from = current.signingInfo, to = incoming.signingInfo;
+            Signature[] fromSigners = from == null ? null : from.getApkContentsSigners();
+            Signature[] toHistory = to == null ? null : to.getSigningCertificateHistory();
             compatible = incoming.getLongVersionCode() > current.getLongVersionCode() &&
                 from != null && to != null && !from.hasMultipleSigners() && !to.hasMultipleSigners() &&
-                Arrays.asList(to.getSigningCertificateHistory()).contains(from.getApkContentsSigners()[0]);
+                fromSigners != null && fromSigners.length == 1 && fromSigners[0] != null &&
+                toHistory != null && toHistory.length > 0 &&
+                Arrays.asList(toHistory).contains(fromSigners[0]);
         } else {
             Signature[] from = current.signatures, to = incoming.signatures;
             compatible = incoming.versionCode > current.versionCode && from != null && from.length == 1 && Arrays.equals(from, to);
@@ -216,40 +288,50 @@ final class AppUpdates {
     }
 
     private void download(String url, String version, String digest, long size) {
+        if (destroyed) return;
         if (busy) { message("正在处理更新，请稍候。"); return; }
         AtomicBoolean cancelled = new AtomicBoolean();
         ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        AlertDialog prompt = new AlertDialog.Builder(activity).setTitle("正在下载更新").setView(progress)
-            .setNegativeButton("取消", (dialog, button) -> cancelled.set(true))
-            .setOnCancelListener(dialog -> cancelled.set(true)).show();
+        showPrompt(new AlertDialog.Builder(activity).setTitle("正在下载更新").setView(progress)
+            .setNegativeButton("取消", (dialog, button) -> cancelDownload(cancelled))
+            .setOnCancelListener(dialog -> cancelDownload(cancelled)).create());
         background(() -> {
             File temp = File.createTempFile("wordleaf-update-", ".apk", activity.getCacheDir());
             try {
                 MessageDigest hash = MessageDigest.getInstance("SHA-256");
-                HttpsURLConnection connection = connect(url);
+                HttpsURLConnection connection = connect(url, cancelled);
                 int[] last = {-1};
                 try (InputStream input = new DigestInputStream(connection.getInputStream(), hash);
                      OutputStream output = new FileOutputStream(temp)) {
                     copy(input, output, size, count -> {
                         int percent = (int) (100 * count / size);
-                        if (percent != last[0]) { last[0] = percent; activity.runOnUiThread(() -> progress.setProgress(percent)); }
+                        if (percent != last[0]) {
+                            last[0] = percent;
+                            activity.runOnUiThread(() -> {
+                                if (!destroyed && !cancelled.get()) progress.setProgress(percent);
+                            });
+                        }
                     }, cancelled);
-                } finally { connection.disconnect(); }
+                } finally {
+                    clearConnection(connection);
+                    connection.disconnect();
+                }
                 verifyDigest(temp, hash, digest, size);
                 verifyPackage(temp, version);
-                if (cancelled.get()) return () -> {};
+                if (cancelled.get() || destroyed) return () -> {};
                 if (!temp.renameTo(apk()) || !pending.edit().putString("version", version)
                     .putString("digest", digest).putLong("size", size).commit()) throw new IOException("Cannot save installer");
                 return this::install;
             } finally { temp.delete(); }
-        }, prompt::dismiss, cancelled);
+        }, this::dismissPrompt, cancelled);
     }
 
     private void install() {
+        if (destroyed) return;
         try {
             if (!activity.getPackageManager().canRequestPackageInstalls()) {
-                new AlertDialog.Builder(activity).setTitle("允许安装更新")
+                showPrompt(new AlertDialog.Builder(activity).setTitle("允许安装更新")
                     .setMessage("在系统设置中允许词叶安装应用，返回后会验证安装包并打开系统安装界面。")
                     .setNegativeButton("取消", null)
                     .setPositiveButton("打开设置", (dialog, button) -> {
@@ -257,7 +339,7 @@ final class AppUpdates {
                             activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                 Uri.parse("package:" + activity.getPackageName())), INSTALL_ACCESS);
                         } catch (RuntimeException e) { message("无法打开系统安装权限设置。"); }
-                    }).show();
+                    }).create());
                 return;
             }
             activity.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(UpdateFile.URI,
@@ -269,6 +351,7 @@ final class AppUpdates {
     }
 
     void afterSettings() {
+        if (destroyed) return;
         if (!activity.getPackageManager().canRequestPackageInstalls()) { message("已取消安装。"); return; }
         background(() -> {
             File file = apk();

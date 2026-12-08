@@ -1,14 +1,16 @@
-function createBackupUI({storage,localApp,dialog,show,notify,loadBook,lookupWord,render,getProgress,replaceProgress}){
+function createBackupUI({storage,localApp,dialog,show,notify,clearToast,loadBook,lookupWord,render,getProgress,replaceProgress}){
 const $=selector=>document.querySelector(selector);
 const {dateKey}=ProgressState,{esc}=DictionaryText,{btn}=WordleafViews;
 const undoKey='wordleaf-before-import';
 const undoLifetime=24*60*60*1000;
 function undoSnapshot(){
- const text=storage.getItem(undoKey);
+ const text=storage?.getItem(undoKey);
  if(!text)return null;
- const age=Date.now()-Date.parse(JSON.parse(text).exportedAt);
- if(Number.isFinite(age)&&age>=0&&age<undoLifetime)return text;
- storage.removeItem(undoKey);
+ try{
+  const age=Date.now()-Date.parse(JSON.parse(text)?.exportedAt);
+  if(Number.isFinite(age)&&age>=0&&age<undoLifetime)return text;
+ }catch(error){console.warn('导入撤销记录已损坏，将自动清理',error)}
+ try{storage.removeItem(undoKey)}catch(error){console.warn('无法清理导入撤销记录',error)}
  return null;
 }
 try{undoSnapshot()}catch(error){console.warn('无法读取导入撤销记录',error)}
@@ -83,6 +85,7 @@ async function applyBackup(control){
   }
   if(!replaceProgress(progress))throw Error('写入失败，已保留当前进度。');
   if(undo||importPreview.withoutUndo){try{storage.removeItem(undoKey)}catch(error){console.warn('无法清理撤销记录',error)}}
+  clearToast?.();
   importPreview=null;render();backupMenu('学习记录已恢复。')
  }catch(error){backupMenu('未完成恢复：'+error.message)}
  finally{control.disabled=false}
@@ -97,10 +100,11 @@ async function perform(control,action){
    const name='Wordleaf-'+dateKey()+'.json';
    if(localApp?.exportBackup){localApp.exportBackup(data,name);return}
    const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
-   const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);notify('已发起备份下载')
+   const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+   const status=$('#backup-status');if(status)status.textContent='已发起备份下载';else notify('已发起备份下载');
   }
   if(action==='importProgress'){$('#backup-file').click()}
-  if(action==='undoProgress')previewBackup(undoSnapshot(),true);
+  if(action==='undoProgress'){const snapshot=undoSnapshot();if(snapshot)previewBackup(snapshot,true);else backupMenu('导入撤销记录已过期或不可用。')}
   if(action==='applyProgress')await applyBackup(control)
  }catch(error){backupMenu(error.message)}
 }

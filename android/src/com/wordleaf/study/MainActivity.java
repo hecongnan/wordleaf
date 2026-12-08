@@ -25,6 +25,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
 import java.io.ByteArrayInputStream;
@@ -50,20 +51,22 @@ public final class MainActivity extends Activity {
         "index.html", "app.js", "backup.js", "catalog.js", "catalog-migration.js", "dictionary.js", "state.js", "study.js", "views.js", "backup-ui.js", "style.css", "CET4_T.json", "CET6_T.json",
         "Level4luan_2_T.json", "Level8luan_2_T.json", "KaoYan_3_T.json",
         "XDF_CET6_Luan.json", "HongBao_2026.json", "examples-LICENSE.txt"));
-    private static final Pattern DICTIONARY = Pattern.compile("/api/v1/entries/en/[a-z][a-z '\u2019-]{0,79}");
+    private static final Pattern DICTIONARY = Pattern.compile("/api/v2/entries/en/[a-z][a-z '\u2019-]{0,79}");
     private static final Map<String, String> SECURITY_HEADERS;
     static {
         Map<String, String> headers = new HashMap<>();
-        headers.put("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://freedictionaryapi.com https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+        headers.put("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://api.dictionaryapi.dev https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
         headers.put("X-Content-Type-Options", "nosniff");
         headers.put("Referrer-Policy", "no-referrer");
         SECURITY_HEADERS = Collections.unmodifiableMap(headers);
     }
 
     private WebView browser;
+    private ProgressStore progress;
     private AppUpdates updates;
     private BackupExport backup;
     private ValueCallback<Uri[]> picked;
+    private OnBackInvokedCallback backCallback;
     private TextToSpeech speech;
     private volatile boolean speechReady;
     private String insetScript = "";
@@ -73,9 +76,9 @@ public final class MainActivity extends Activity {
         private final ProgressStore progress;
         private final String version;
 
-        LocalApp(MainActivity activity, String version) {
+        LocalApp(MainActivity activity, ProgressStore progress, String version) {
             owner = new WeakReference<>(activity);
-            progress = new ProgressStore(activity.getApplicationContext());
+            this.progress = progress;
             this.version = version;
         }
 
@@ -107,39 +110,71 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        progress = new ProgressStore(getApplicationContext());
         backup = new BackupExport(this, state);
         updates = new AppUpdates(this);
         browser = new WebView(this);
         browser.setBackgroundColor(PAPER);
         configureWindow();
         configureBrowser();
-        speech = new TextToSpeech(this, status -> runOnUiThread(() -> {
-            if (status == TextToSpeech.SUCCESS && speech != null) {
-                Set<Voice> voices = speech.getVoices();
-                if (voices != null) {
-                    Voice voice = voices.stream()
-                        .filter(candidate -> !candidate.isNetworkConnectionRequired() &&
-                            "en".equals(candidate.getLocale().getLanguage()))
-                        .min((a, b) -> Boolean.compare(!Locale.US.equals(a.getLocale()), !Locale.US.equals(b.getLocale())))
-                        .orElse(null);
-                    speechReady = voice != null && speech.setVoice(voice) == TextToSpeech.SUCCESS;
-                }
-            }
-        }));
+        speech = new TextToSpeech(this, status -> runOnUiThread(() -> initSpeech(status)));
         setContentView(browser);
         browser.requestApplyInsets();
         if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = this::handleBack;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
         browser.loadUrl(START);
+    }
+
+    private void initSpeech(int status) {
+        if (status != TextToSpeech.SUCCESS || speech == null || isDestroyed()) {
+            speechReady = false;
+            return;
+        }
+        boolean ready = false;
+        try {
+            Set<Voice> voices = speech.getVoices();
+            if (voices != null) {
+                Voice voice = voices.stream()
+                    .filter(candidate -> {
+                        if (candidate == null || candidate.isNetworkConnectionRequired()) return false;
+                        Locale locale = candidate.getLocale();
+                        if (locale == null || !"en".equals(locale.getLanguage())) return false;
+                        Set<String> features = candidate.getFeatures();
+                        return features == null || !features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
+                    })
+                    .min((a, b) -> Boolean.compare(!Locale.US.equals(a.getLocale()), !Locale.US.equals(b.getLocale())))
+                    .orElse(null);
+                ready = voice != null && speech.setVoice(voice) == TextToSpeech.SUCCESS;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Cannot inspect TTS voices", e);
+        }
+        if (!ready) {
+            try {
+                int lang = speech.setLanguage(Locale.US);
+                if (!languageAvailable(lang)) lang = speech.setLanguage(Locale.UK);
+                ready = languageAvailable(lang);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "Cannot select fallback TTS language", e);
+            }
+        }
+        speechReady = ready;
+    }
+
+    private static boolean languageAvailable(int result) {
+        return result >= TextToSpeech.LANG_AVAILABLE &&
+            result != TextToSpeech.LANG_MISSING_DATA &&
+            result != TextToSpeech.LANG_NOT_SUPPORTED;
     }
 
     @SuppressWarnings("deprecation") // Android 26–29 use the system UI flags.
     private void configureWindow() {
         if (Build.VERSION.SDK_INT < 35) {
             getWindow().setStatusBarColor(PAPER);
-            getWindow().setNavigationBarColor(PAPER);
+            if (Build.VERSION.SDK_INT >= 27) getWindow().setNavigationBarColor(PAPER);
         }
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
@@ -149,8 +184,9 @@ public final class MainActivity extends Activity {
                 controller.setSystemBarsAppearance(light, light);
             }
         } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 27) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            getWindow().getDecorView().setSystemUiVisibility(flags);
         }
         if (Build.VERSION.SDK_INT >= 35) {
             browser.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -184,7 +220,7 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        browser.addJavascriptInterface(new LocalApp(this, versionName()), "WordleafLocal");
+        browser.addJavascriptInterface(new LocalApp(this, progress, versionName()), "WordleafLocal");
         browser.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (picked != null) picked.onReceiveValue(null);
@@ -208,7 +244,7 @@ public final class MainActivity extends Activity {
                 String path = uri.getPath();
                 if ("GET".equals(request.getMethod()) && path != null) {
                     if (!request.isForMainFrame() &&
-                        ((origin(uri, "freedictionaryapi.com") && DICTIONARY.matcher(path).matches()) ||
+                        ((origin(uri, "api.dictionaryapi.dev") && DICTIONARY.matcher(path).matches()) ||
                          (origin(uri, "api.mymemory.translated.net") && "/get".equals(path)))) return null;
                     if (origin(uri, HOST) && path.startsWith("/") && ASSETS.contains(path.substring(1))) {
                         String name = path.substring(1);
@@ -271,12 +307,22 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override protected void onStop() {
+        if (progress != null) progress.flush(1500);
+        super.onStop();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (browser != null) browser.onResume();
     }
 
     @Override protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backCallback);
+            backCallback = null;
+        }
+        if (updates != null) updates.destroy();
         if (picked != null) {
             picked.onReceiveValue(null);
             picked = null;

@@ -10,10 +10,17 @@ import android.view.ViewGroup;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -66,12 +73,123 @@ public final class UpgradeProbe extends Instrumentation {
         if (!valid) throw new Exception(message);
     }
 
+    private static boolean hasProgressStore(Activity activity) {
+        try {
+            activity.getClassLoader().loadClass("com.wordleaf.study.ProgressStore");
+            return true;
+        } catch (ClassNotFoundException e) {
+            return false;
+        }
+    }
+
+    private static String readDiskFile(File file) throws IOException {
+        try (FileInputStream input = new FileInputStream(file);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+            }
+            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static boolean sameIntMap(JSONObject actual, JSONObject expected) throws JSONException {
+        if (actual == null || expected == null || actual.length() != expected.length()) return false;
+        Iterator<String> keys = expected.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            if (!actual.has(key) || actual.getInt(key) != expected.getInt(key)) return false;
+        }
+        return true;
+    }
+
+    private static boolean sameWordEntries(JSONObject actual, JSONObject expected, boolean dueEntry)
+            throws JSONException {
+        if (actual == null || expected == null || actual.length() != expected.length()) return false;
+        Iterator<String> keys = expected.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            JSONObject expectedItem = expected.getJSONObject(key);
+            JSONObject actualItem = actual.optJSONObject(key);
+            if (actualItem == null) return false;
+            JSONObject expectedWord = expectedItem.getJSONObject("word");
+            JSONObject actualWord = actualItem.optJSONObject("word");
+            if (actualWord == null || !expectedWord.getString("name").equals(actualWord.optString("name", ""))) {
+                return false;
+            }
+            if (dueEntry) {
+                if (actualItem.optInt("interval", -1) != expectedItem.getInt("interval") ||
+                    actualItem.optLong("at", -1L) != expectedItem.getLong("at")) {
+                    return false;
+                }
+            } else if (!expectedItem.getString("key").equals(actualItem.optString("key", ""))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void verifyDiskProgress(JSONObject expected, int expectedCursor, boolean requirePositiveRevision)
+            throws Exception {
+        File file = new File(getTargetContext().getFilesDir(), "learning.json");
+        boolean expectRevision = expected.has("revision") && !expected.isNull("revision");
+        long expectedRevision = expectRevision ? expected.getLong("revision") : -1L;
+        require(!requirePositiveRevision || expectedRevision >= 1L, "Expected positive progress revision");
+        JSONObject disk = null;
+        String lastProblem = "Disk progress file missing: " + file.getAbsolutePath();
+        for (int i = 0; i < 100; i++) {
+            if (file.isFile() && file.length() > 0) {
+                try {
+                    String raw = readDiskFile(file);
+                    if (!raw.trim().isEmpty()) {
+                        JSONObject candidate = new JSONObject(raw);
+                        JSONObject cursor = candidate.optJSONObject("cursor");
+                        long diskRevision = candidate.has("revision") && !candidate.isNull("revision")
+                            ? candidate.optLong("revision", -1L) : -1L;
+                        if (cursor != null && cursor.optInt("0", -1) == expectedCursor &&
+                            (!expectRevision || diskRevision == expectedRevision)) {
+                            disk = candidate;
+                            break;
+                        }
+                        lastProblem = "Disk progress not updated yet: cursor=" + cursor + ", revision=" + diskRevision;
+                    } else {
+                        lastProblem = "Disk progress file is blank";
+                    }
+                } catch (IOException | JSONException e) {
+                    lastProblem = "Unreadable disk progress file: " + e.getMessage();
+                }
+            }
+            Thread.sleep(100);
+        }
+        require(disk != null, lastProblem);
+        require(file.isFile() && file.length() > 0, "Disk progress file missing or empty");
+        JSONObject cursor = disk.getJSONObject("cursor");
+        require(cursor.getInt("0") == expectedCursor, "Disk progress cursor mismatch");
+        require(sameIntMap(cursor, expected.getJSONObject("cursor")), "Disk progress cursor map mismatch");
+        JSONObject days = disk.getJSONObject("days");
+        require(days.length() > 0 && sameIntMap(days, expected.getJSONObject("days")), "Disk progress days mismatch");
+        JSONObject due = disk.getJSONObject("due");
+        require(due.length() > 0 && sameWordEntries(due, expected.getJSONObject("due"), true),
+            "Disk progress due mismatch");
+        JSONObject fuzzy = disk.getJSONObject("fuzzy");
+        require(fuzzy.length() > 0 && sameWordEntries(fuzzy, expected.getJSONObject("fuzzy"), false),
+            "Disk progress fuzzy mismatch");
+        if (requirePositiveRevision || expectRevision) {
+            require(disk.has("revision") && !disk.isNull("revision"), "Disk progress missing revision");
+            long diskRevision = disk.getLong("revision");
+            require(!requirePositiveRevision || diskRevision >= 1L, "Disk progress revision not positive");
+            require(!expectRevision || diskRevision == expectedRevision, "Disk progress revision mismatch");
+        }
+    }
+
     private void verifyNative(Activity activity) throws Exception {
         require("true".equals(eval("return WordleafLocal.saveProgress(null)===false && " +
             "WordleafLocal.saveProgress(JSON.stringify({selected:0,goal:20,cursor:null,days:{},due:{}}))===false")),
             "Native validation accepted null");
         JSONObject nativeData = snapshot("WordleafLocal.readProgress()");
         require(nativeData.getJSONObject("cursor").getInt("0") == 2, "Native progress was not advanced");
+        verifyDiskProgress(nativeData, 2, true);
         Uri update = Uri.parse("content://com.wordleaf.study.updates/update.apk");
         try {
             activity.getContentResolver().openFileDescriptor(update, "w");
@@ -132,7 +250,12 @@ public final class UpgradeProbe extends Instrumentation {
             if (legacy) require(name.equals(saved.getJSONObject("0-0").getString("name")), "Legacy collection changed");
             report.putString("snapshot", name + "-1-" + progress.getInt("goal") + "-" +
                 first.getInt("interval") + "-" + first.getLong("at") + "-" + days.getInt(days.keys().next()));
-            if (!seed) {
+            if (seed) {
+                if (hasProgressStore(activity)) {
+                    verifyDiskProgress(progress, 1, true);
+                }
+            } else {
+                verifyDiskProgress(progress, 1, false);
                 require("true".equals(eval("return JSON.parse(ProgressBackup.encode(JSON.parse(" +
                     "localStorage.getItem('wordleaf1')),books)).progress.cursor[0]===1")), "Backup encoding failed");
                 eval("document.querySelector('#sheet').click();document.querySelector('#sheet').click()");

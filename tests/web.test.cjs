@@ -89,3 +89,84 @@ test('catalog counts, unique heads and cleaned wordbook shapes', () => {
  }
  assert.equal(removed, 119);
 });
+
+test('translationPieces preserves word boundaries and splitPosPrefix isolates POS labels', () => {
+ const longEnglish = ('alpha '.repeat(74) + 'extraordinary ' + 'omega').trim();
+ const pieces = Array.from(run(`DictionaryText.translationPieces(${JSON.stringify(longEnglish)})`));
+ assert.equal(pieces.length, 2);
+ assert.ok(pieces.every(piece => Buffer.byteLength(piece, 'utf8') <= 450));
+ assert.equal(pieces.join(' '), longEnglish);
+ assert.ok(pieces[0].endsWith('alpha'));
+ assert.ok(pieces[1].startsWith('extraordinary'));
+ assert.deepEqual(Array.from(run('DictionaryText.translationPieces("   ")')), []);
+ const unbroken = 'a'.repeat(900);
+ const unbrokenPieces = Array.from(run(`DictionaryText.translationPieces(${JSON.stringify(unbroken)})`));
+ assert.equal(unbrokenPieces.length, 2);
+ assert.equal(unbrokenPieces.join(''), unbroken);
+ assert.deepEqual(JSON.parse(run('JSON.stringify(DictionaryText.splitPosPrefix("n. A small animal"))')), {prefix: 'n.', body: 'A small animal'});
+ assert.deepEqual(JSON.parse(run('JSON.stringify(DictionaryText.splitPosPrefix("interj. Hello there"))')), {prefix: 'interj.', body: 'Hello there'});
+ assert.deepEqual(JSON.parse(run('JSON.stringify(DictionaryText.splitPosPrefix("  A plain definition"))')), {prefix: '', body: 'A plain definition'});
+ assert.deepEqual(JSON.parse(run('JSON.stringify(DictionaryText.splitPosPrefix("No. 1 choice"))')), {prefix: '', body: 'No. 1 choice'});
+});
+
+test('backup UI cleans malformed or expired undo snapshots and all web scripts parse cleanly', () => {
+ for (const file of ['dictionary.js', 'views.js', 'backup-ui.js', 'app.js']) {
+  assert.doesNotThrow(() => new vm.Script(fs.readFileSync(path.join(web, file), 'utf8'), {filename: file}));
+ }
+ const uiContext = vm.createContext({console: {warn() {}}});
+ vm.runInContext(['catalog', 'catalog-migration', 'backup', 'dictionary', 'state', 'views', 'backup-ui']
+  .map(name => fs.readFileSync(path.join(web, name + '.js'), 'utf8')).join('\n'), uiContext);
+ const probe = initialValue => {
+  const store = new Map(initialValue === undefined ? [] : [['wordleaf-before-import', initialValue]]);
+  uiContext.storage = {
+   getItem: key => store.has(key) ? store.get(key) : null,
+   setItem: (key, val) => store.set(key, String(val)),
+   removeItem: key => store.delete(key)
+  };
+  vm.runInContext('createBackupUI({storage,dialog:{open:false},show(){},notify(){},clearToast(){},loadBook(){},lookupWord(){},render(){},getProgress(){},replaceProgress(){return true}})', uiContext);
+  return store.has('wordleaf-before-import');
+ };
+ assert.equal(probe('{broken-json'), false);
+ assert.equal(probe('null'), false);
+ assert.equal(probe(JSON.stringify({exportedAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString()})), false);
+ assert.equal(probe(JSON.stringify({exportedAt: new Date().toISOString()})), true);
+});
+
+test('parseOnlineEntry parses dictionaryapi.dev v2 payloads safely and CSP/Android allowlist stay in sync', () => {
+ const payload = [
+  {
+   word: 'hello',
+   phonetics: [{text: ''}, {text: '/həˈloʊ/'}],
+   meanings: [
+    {
+     partOfSpeech: 'noun',
+     definitions: [
+      {definition: 'An utterance of "hello"; a greeting.', example: 'She gave me a warm hello.'},
+      {definition: 'An utterance of "hello"; a greeting.'}
+     ]
+    },
+    {
+     partOfSpeech: 'constructor',
+     definitions: [{definition: 'Fallback without POS prefix.'}]
+    }
+   ]
+  }
+ ];
+ const parsed = JSON.parse(run(`JSON.stringify(DictionaryText.parseOnlineEntry("hello", ${JSON.stringify(payload)}))`));
+ assert.deepEqual(parsed, {
+  name: 'hello',
+  trans: ['n. An utterance of "hello"; a greeting.', 'Fallback without POS prefix.'],
+  ukphone: 'həˈloʊ',
+  online: true,
+  example: ['She gave me a warm hello.', '']
+ });
+ assert.equal(run('DictionaryText.parseOnlineEntry("none", {title: "No Definitions Found"})'), null);
+ assert.equal(run('DictionaryText.parseOnlineEntry("empty", [{meanings: []}])'), null);
+ const indexHtml = fs.readFileSync(path.join(web, 'index.html'), 'utf8');
+ const mainActivity = fs.readFileSync(path.join(__dirname, '..', 'android', 'src', 'com', 'wordleaf', 'study', 'MainActivity.java'), 'utf8');
+ assert.match(indexHtml, /https:\/\/api\.dictionaryapi\.dev/);
+ assert.doesNotMatch(indexHtml, /freedictionaryapi\.com/);
+ assert.match(mainActivity, /origin\(uri, "api\.dictionaryapi\.dev"\)/);
+ assert.match(mainActivity, /\/api\/v2\/entries\/en\//);
+ assert.doesNotMatch(mainActivity, /freedictionaryapi\.com/);
+});

@@ -62,6 +62,10 @@ ocr = re.compile(r'(?<=\s)[AIC]?(?:\s*<)(?=[；;，,。\s]|$)|(?<=\s)[AC](?=[；
 
 
 
+def prefix_label(token):
+    return token if token == '短语' else label(token)
+
+
 def split_text(text, book):
     if book == 'XDF_CET6_Luan':
         head = re.match(r"^([A-Za-z][\x20-\x39\x3b-\x7e]*?)\s*:+\s*", text)
@@ -91,9 +95,9 @@ def split_text(text, book):
         if row:
             first = prefix.match(row)
             if first:
-                part = first[1] if first[1] == '短语' else label(first[1])
+                part = prefix_label(first[1])
                 meaning = row[first.end():]
-                while (same := prefix.match(meaning)) and same[1] == first[1]:
+                while (same := prefix.match(meaning)) and prefix_label(same[1]) == part:
                     meaning = meaning[same.end():]
                 if meaning:
                     yield part + ' ' + meaning

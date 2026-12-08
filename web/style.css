@@ -1455,7 +1455,7 @@ dialog:has(#backup-status),dialog:has([data-act=applyProgress]) {
  max-width:90vw;
 }
 #toast:not(:empty) {
- bottom:max(76px,var(--safe-bottom));
+ bottom:max(18px,var(--safe-bottom));
 }
 .mark-burst {
  display:inline-grid;

@@ -12,7 +12,7 @@ Android 版可在「数据与设置」查看版本号并手动「检查更新」
 
 词书、页面和图形随应用打包。Web 和桌面端使用当前浏览器的本地存储。Android 版保留 WebView 存储，并在应用私有目录保存一份进度副本，可在启动时从有效副本恢复。系统云备份和设备间数据传输已关闭。更换设备、文件路径或浏览器之前，可通过备份文件转移记录。
 
-本地搜索、背词、展开词条均可离线使用。点击「在线查词」时，英文拼写会发送给 FreeDictionaryAPI。点击「翻译释义」时，所选英文释义会发送给 MyMemory。Android 点击「检查更新」后会访问 GitHub，确认下载时会从 GitHub 获取安装包。点击外链会打开对应网站。「数据与设置」和搜索结果中的「联网说明」均可查看这些触发条件。[FreeDictionaryAPI.com](https://freedictionaryapi.com/) · [MyMemory](https://mymemory.translated.net/) · [GitHub Releases](https://github.com/hecongnan/wordleaf/releases/latest)
+本地搜索、背词、展开词条均可离线使用。点击「在线查词」时，英文拼写会发送给 Free Dictionary API（dictionaryapi.dev）。点击「翻译释义」时，所选英文释义会发送给 MyMemory。Android 点击「检查更新」后会访问 GitHub，确认下载时会从 GitHub 获取安装包。点击外链会打开对应网站。「数据与设置」和搜索结果中的「联网说明」均可查看这些触发条件。[Free Dictionary API](https://dictionaryapi.dev/) · [MyMemory](https://mymemory.translated.net/) · [GitHub Releases](https://github.com/hecongnan/wordleaf/releases/latest)
 
 ## 备份与迁移
 
@@ -32,4 +32,4 @@ Web、桌面和 Android 使用同一种备份格式，支持读取 v1 JSON。已
 - 通用考试词库及 2026 考研红宝书。[Qwerty Learner](https://github.com/RealKai42/qwerty-learner/tree/master/public/dicts)
 - 双语例句。[English Vocabulary](https://github.com/KyleBing/english-vocabulary) · [例句许可](web/examples-LICENSE.txt)
 - 新东方六级乱序版。[项目收录词表](web/XDF_CET6_Luan.json)
-- 在线英文词条来自 Wiktionary。[Wiktionary](https://en.wiktionary.org/) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+- 在线英文词条来自 Wiktionary。[Wiktionary](https://en.wiktionary.org/) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)

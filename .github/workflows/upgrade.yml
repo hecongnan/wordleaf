@@ -51,7 +51,10 @@ jobs:
           sdkmanager "platforms;android-$ANDROID_PLATFORM_VERSION" "build-tools;$ANDROID_BUILD_TOOLS_VERSION"
           source scripts/android-build-env.sh
           bash scripts/build-apk.sh
-          "$tools/aapt2" dump badging build/wordleaf-unsigned.apk | grep -x "minSdkVersion:'26'"
+          badging=$("$tools/aapt2" dump badging build/wordleaf-unsigned.apk)
+          grep -Fq "package: name='com.wordleaf.study'" <<< "$badging"
+          grep -Fx "sdkVersion:'26'" <<< "$badging"
+          grep -Fx "targetSdkVersion:'35'" <<< "$badging"
           sha256sum build/wordleaf-unsigned.apk > build/candidate.sha256
           bash scripts/build-apk.sh
           sha256sum -c build/candidate.sha256

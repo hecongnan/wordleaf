@@ -33,7 +33,7 @@ jobs:
           grep -F "android:versionName=\"$version\"" "$manifest"
           version_code=$(sed -nE 's/.*android:versionCode="([0-9]+)".*/\1/p' "$manifest")
           [[ "$version_code" =~ ^[0-9]+$ ]]
-          previous=$(git tag --merged HEAD^ --list 'v*' --sort=-version:refname | sed -n '1p')
+          previous=$(git -c versionsort.suffix=- tag --merged HEAD^ --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/ && !found { print; found=1 }')
           if [[ -n "$previous" ]]; then
             previous_code=$(git show "${previous}:$manifest" | sed -nE 's/.*android:versionCode="([0-9]+)".*/\1/p')
             [[ "$previous_code" =~ ^[0-9]+$ && "$version_code" -gt "$previous_code" ]]
@@ -42,7 +42,13 @@ jobs:
           gh release download "$RELEASE_TAG" -p "$apk" -p Wordleaf-Desktop.html -D build/release
           "$tools/zipalign" -c 4 "build/release/$apk"
           "$tools/apksigner" verify --min-sdk-version "$ANDROID_MIN_API" "build/release/$apk"
-          "$tools/aapt2" dump badging "build/release/$apk" | grep -F "versionCode='$version_code' versionName='$version'"
+          badging=$("$tools/aapt2" dump badging "build/release/$apk")
+          grep -Fq "package: name='com.wordleaf.study'" <<< "$badging"
+          grep -Fq "versionCode='$version_code' versionName='$version'" <<< "$badging"
+          grep -Fx "sdkVersion:'$ANDROID_MIN_API'" <<< "$badging"
+          grep -Fx "targetSdkVersion:'$ANDROID_PLATFORM_VERSION'" <<< "$badging"
+          LC_ALL=C python3 scripts/build-desktop.py
+          cmp build/Wordleaf-Desktop.html build/release/Wordleaf-Desktop.html
           cd build/release
           sha256sum "$apk" Wordleaf-Desktop.html > SHA256SUMS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

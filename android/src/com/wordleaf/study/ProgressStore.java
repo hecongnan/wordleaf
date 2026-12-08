@@ -1,6 +1,7 @@
 package com.wordleaf.study;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.util.AtomicFile;
 import android.util.JsonReader;
 import android.util.JsonToken;
@@ -17,11 +18,15 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 final class ProgressStore {
     private static final int LIMIT = 8 * 1024 * 1024;
+    private static final long SAVE_TIMEOUT_MS = 5000;
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private static volatile String latest;
+    private static boolean legacyCleared;
     private final Context context;
     private final AtomicFile snapshot;
 
@@ -34,6 +39,7 @@ final class ProgressStore {
         if (latest != null) return latest;
         try {
             return DISK.submit(() -> {
+                if (latest != null) return latest;
                 try (FileInputStream input = snapshot.openRead()) {
                     if (input.getChannel().size() <= LIMIT) {
                         byte[] bytes = new byte[(int) input.getChannel().size()];
@@ -62,22 +68,62 @@ final class ProgressStore {
 
     boolean save(String value) {
         if (!valid(value)) return false;
+        try {
+            return Boolean.TRUE.equals(
+                DISK.submit(() -> writeSnapshot(value)).get(SAVE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+        } catch (TimeoutException e) {
+            Log.w(MainActivity.TAG, "Timed out writing progress file", e);
+            return false;
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            Log.w(MainActivity.TAG, "Cannot save progress", e);
+            return false;
+        }
+    }
+
+    boolean flush(long timeoutMs) {
+        if (timeoutMs <= 0) return false;
+        try {
+            DISK.submit(() -> {}).get(timeoutMs, TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException e) {
+            Log.w(MainActivity.TAG, "Timed out flushing progress", e);
+            return false;
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            Log.w(MainActivity.TAG, "Cannot flush progress", e);
+            return false;
+        }
+    }
+
+    private boolean writeSnapshot(String value) {
+        FileOutputStream output = null;
+        try {
+            output = snapshot.startWrite();
+            Writer writer = new OutputStreamWriter(output, StandardCharsets.UTF_8);
+            writer.write(value);
+            writer.flush();
+            snapshot.finishWrite(output);
+            output = null;
+        } catch (IOException | RuntimeException e) {
+            if (output != null) snapshot.failWrite(output);
+            Log.w(MainActivity.TAG, "Cannot write progress file", e);
+            return false;
+        }
         latest = value;
-        DISK.execute(() -> {
-            if (latest != value) return;
-            FileOutputStream output = null;
-            try {
-                output = snapshot.startWrite();
-                Writer writer = new OutputStreamWriter(output, StandardCharsets.UTF_8);
-                writer.write(value);
-                writer.flush();
-                snapshot.finishWrite(output);
-            } catch (IOException e) {
-                if (output != null) snapshot.failWrite(output);
-                Log.e(MainActivity.TAG, "Cannot write progress file", e);
-            }
-        });
+        clearLegacyPreferences();
         return true;
+    }
+
+    private void clearLegacyPreferences() {
+        if (legacyCleared) return;
+        try {
+            SharedPreferences legacy = context.getSharedPreferences("learning", Context.MODE_PRIVATE);
+            if (legacy.contains("snapshot")) legacy.edit().remove("snapshot").apply();
+            legacyCleared = true;
+        } catch (RuntimeException e) {
+            Log.w(MainActivity.TAG, "Cannot clear legacy progress preferences", e);
+        }
     }
 
     static boolean valid(String value) {
@@ -104,7 +150,7 @@ final class ProgressStore {
                     case "selected":
                         if (json.peek() != JsonToken.NUMBER) return false;
                         int book = json.nextInt();
-                        if (book < 0 || book >= 7) return false;
+                        if (book < 0 || book >= 1000) return false;
                         selected = true;
                         continue;
                     case "goal":
