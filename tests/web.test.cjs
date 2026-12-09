@@ -10,7 +10,7 @@ const context = vm.createContext({console: {warn() {}}});
 vm.runInContext(modules.map(name => fs.readFileSync(path.join(web, name + '.js'), 'utf8')).join('\n'), context);
 const {books, catalogMigration} = vm.runInContext('({books,catalogMigration})', context);
 const run = script => vm.runInContext(script, context);
-const empty = '{selected:0,goal:20,cursor:{},days:{},due:{},saved:{},fuzzy:{}}';
+const empty = JSON.stringify({selected:0,goal:20,cursor:{},days:{},due:{},saved:{},fuzzy:{}});
 const normalize = word => word.trim().toLowerCase().replace(/’/g, "'");
 
 test('a marked word gets a short interval once and advances on subsequent reviews', () => {
@@ -169,4 +169,191 @@ test('parseOnlineEntry parses dictionaryapi.dev v2 payloads safely and CSP/Andro
  assert.match(mainActivity, /origin\(uri, "api\.dictionaryapi\.dev"\)/);
  assert.match(mainActivity, /\/api\/v2\/entries\/en\//);
  assert.doesNotMatch(mainActivity, /freedictionaryapi\.com/);
+});
+
+function studyApp(initialDue = {}) {
+ const day = '2026-01-02';
+ const startedAt = Date.parse(day);
+ let elapsed = 0;
+ let timerId = 0;
+ const timers = new Map();
+ const nodes = new Map();
+ const state = {...JSON.parse(empty), due: initialDue};
+ const words = [{name: 'alpha', trans: ['甲']}, {name: 'beta', trans: ['乙']}];
+
+ function node(tag) {
+  const listeners = new Map();
+  return {
+   dataset: {}, isConnected: true, children: [], classList: {toggle() {}},
+   addEventListener(type, handler) {
+    if (!listeners.has(type)) listeners.set(type, []);
+    listeners.get(type).push(handler);
+   },
+   async dispatch(type, event) {
+    for (const handler of listeners.get(type) || []) await handler(event);
+   },
+   set textContent(text) { this.replaceChildren(text); },
+   replaceChildren(...children) {
+    for (const child of this.children) if (typeof child === 'object') child.isConnected = false;
+    this.children = children;
+   },
+   append(...children) { this.children.push(...children); },
+   prepend(child) { this.children.unshift(child); },
+   contains(child) { return this.children.includes(child); },
+   hasAttribute(name) { return name === 'data-undo-fuzzy' && 'undoFuzzy' in this.dataset; },
+   closest(selector) { return selector === 'button' && tag === 'button' ? this : null; },
+   focus() { document.activeElement = this; },
+   showModal() { this.open = true; },
+   after() {}, setAttribute() {}, removeAttribute() {}
+  };
+ }
+ const document = Object.assign(node(), {
+  body: node(),
+  querySelector(selector) {
+   if (!nodes.has(selector)) nodes.set(selector, node());
+   return nodes.get(selector);
+  },
+  createElement: node,
+  getElementById: () => ({textContent: JSON.stringify(words), remove() {}})
+ });
+ const app = vm.createContext({
+  console, document, window: node(), location: {hash: '#books'},
+  matchMedia: () => ({matches: true, addEventListener() {}}),
+  ProgressState: {load: () => state, dateKey: () => day, write: () => true},
+  createBackupUI: () => ({}),
+  Date: class extends Date { static now() { return startedAt + elapsed; } },
+  performance: {now: () => elapsed},
+  setTimeout(fn, delay) {
+   timers.set(++timerId, {fn, at: elapsed + delay});
+   return timerId;
+  },
+  clearTimeout: id => timers.delete(id)
+ });
+ for (const name of ['catalog', 'backup', 'dictionary', 'views', 'study']) {
+  vm.runInContext(fs.readFileSync(path.join(web, name + '.js'), 'utf8'), app);
+ }
+ // Keep session startup, keyboard handling, feedback timers and delegated clicks real.
+ // Stub card rendering so the test needs no browser or DOM parser.
+ const source = fs.readFileSync(path.join(web, 'app.js'), 'utf8');
+ vm.runInContext(source.replace(/\}\)\(\);\s*$/, 'card=()=>{};\n})();'), app);
+ const click = target => document.dispatch('click', {target});
+ const press = key => document.querySelector('#dialog').dispatch('keydown', {key, preventDefault() {}});
+ return {
+  state, day, startedAt,
+  start(mode) {
+   const button = node('button');
+   button.dataset.act = mode;
+   return click(button);
+  },
+  press, click,
+  undoButton: () => document.querySelector('#flash').children.find(child => child.type === 'button'),
+  advance(ms, runTimers = true) {
+   elapsed += ms;
+   if (runTimers) for (const [id, timer] of timers) {
+    if (timer.at <= elapsed) {
+     timers.delete(id);
+     timer.fn();
+    }
+   }
+  },
+  sheetFocused: () => document.activeElement === document.querySelector('#sheet')
+ };
+}
+
+const reviewRecord = (name, interval = 7) => ({word: {name}, interval, at: 1});
+const dayMs = 86400000;
+
+test('undo after advancing a new word keeps its normal schedule and learning progress', async () => {
+ const app = studyApp();
+ await app.start('learn');
+ await app.press('m');
+ await app.press('ArrowRight');
+ await app.press('ArrowRight');
+ assert.equal(app.state.due['0-0'].at, app.startedAt + 60000);
+
+ app.advance(2999);
+ await app.click(app.undoButton());
+ assert.equal(app.state.due['0-0'].interval, 1);
+ assert.equal(app.state.due['0-0'].at, app.startedAt + dayMs);
+ assert.equal(app.state.cursor[0], 1);
+ assert.equal(app.state.days[app.day], 1);
+ assert.deepEqual(Object.keys(app.state.fuzzy), []);
+});
+
+test('undo after advancing a reviewed word schedules the next normal review', async () => {
+ const app = studyApp({'0-0': reviewRecord('alpha'), '0-1': reviewRecord('beta')});
+ await app.start('review');
+ await app.press('m');
+ await app.press('ArrowRight');
+ await app.press('ArrowRight');
+ assert.equal(app.state.due['0-0'].interval, 0);
+
+ await app.click(app.undoButton());
+ assert.equal(app.state.due['0-0'].interval, 14);
+ assert.equal(app.state.due['0-0'].at, app.startedAt + 14 * dayMs);
+ assert.equal(app.state.due['0-1'].at, 1);
+ assert.deepEqual(app.state.cursor, {});
+ assert.deepEqual(app.state.days, {});
+ assert.deepEqual(Object.keys(app.state.fuzzy), []);
+});
+
+test('undo before advancing leaves the queue alone and the next step schedules normally', async () => {
+ const app = studyApp();
+ await app.start('learn');
+ await app.press('m');
+ await app.click(app.undoButton());
+ assert.deepEqual(app.state.due, {});
+ assert.deepEqual(app.state.cursor, {});
+
+ await app.press('ArrowRight');
+ await app.press('ArrowRight');
+ assert.equal(app.state.due['0-0'].at, app.startedAt + dayMs);
+ assert.equal(app.state.cursor[0], 1);
+});
+
+test('undo protects another word occupying the migrated destination or replacing the short record', async () => {
+ const beta = reviewRecord('beta');
+ const app = studyApp({'0-1': reviewRecord('alpha', 2), '0-0': beta});
+ await app.start('review');
+ await app.press('m');
+ await app.press('ArrowRight');
+ await app.press('ArrowRight');
+ await app.click(app.undoButton());
+ assert.equal(app.state.due['0-0'], beta);
+ assert.equal(app.state.due['0-1'].word.name, 'alpha');
+ assert.equal(app.state.due['0-1'].at, app.startedAt + 4 * dayMs);
+
+ const moved = studyApp({'0-1': reviewRecord('alpha'), '0-2': reviewRecord('beta')});
+ await moved.start('review');
+ await moved.press('m');
+ await moved.press('ArrowRight');
+ await moved.press('ArrowRight');
+ assert.equal(moved.state.due['0-1'], undefined);
+ assert.equal(moved.state.due['0-0'].interval, 0);
+ const replacement = reviewRecord('other', 0);
+ moved.state.due['0-0'] = replacement;
+ await moved.click(moved.undoButton());
+ assert.equal(moved.state.due['0-0'], replacement);
+ assert.equal(moved.state.due['0-1'], undefined);
+ assert.deepEqual(Object.keys(moved.state.fuzzy), []);
+});
+
+test('study undo expires at three seconds even with focus or delayed timer delivery', async () => {
+ const app = studyApp();
+ await app.start('learn');
+ await app.press('m');
+ const undo = app.undoButton();
+ undo.focus();
+ app.advance(2999);
+ assert.equal(app.undoButton(), undo);
+ app.advance(1, false);
+ await app.click(undo);
+ assert.equal(Object.keys(app.state.fuzzy).length, 1);
+
+ app.advance(0);
+ assert.equal(app.undoButton(), undefined);
+ assert.equal(app.sheetFocused(), true);
+ await app.press('ArrowRight');
+ await app.press('ArrowRight');
+ assert.equal(app.state.due['0-0'].interval, 0);
 });

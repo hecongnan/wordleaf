@@ -17,16 +17,19 @@ function clearFeedback(node){
  node.feedbackDelay=0;
  node.replaceChildren();
 }
-function scheduleFeedbackDismiss(node,delay){
+function scheduleFeedbackDismiss(node,delay,strict=false){
  clearTimeout(node.feedbackTimer);
  node.feedbackDelay=delay;
  node.feedbackTimer=setTimeout(()=>{
   if(!node.isConnected)return;
-  if(node.contains(document.activeElement)){node.feedbackTimer=0;return}
+  if(node.contains(document.activeElement)){
+   if(!strict){node.feedbackTimer=0;return}
+   $('#sheet')?.focus({preventScroll:true});
+  }
   clearFeedback(node);
  },delay);
 }
-function feedback(node,text,undoId,onUndo){
+function feedback(node,text,undoId,onUndo,undoWindow){
  if(!node)return;
  if(!node.feedbackBound){
   node.feedbackBound=true;
@@ -47,10 +50,13 @@ function feedback(node,text,undoId,onUndo){
   const undo=document.createElement('button');
   undo.type='button';undo.textContent='撤销';
   if(onUndo)undo.onclick=onUndo;
-  else{undo.dataset.undoFuzzy=undoId;undo.fuzzySnapshot=st.fuzzy;undo.dueSnapshot=st.due}
+  else{
+   undo.dataset.undoFuzzy=undoId;undo.fuzzySnapshot=st.fuzzy;undo.dueSnapshot=st.due;
+   if(undoWindow)undo.undoUntil=performance.now()+undoWindow;
+  }
   node.append(' ',undo);
  }
- scheduleFeedbackDismiss(node,(undoId||onUndo)?8000:2600);
+ scheduleFeedbackDismiss(node,undoWindow??((undoId||onUndo)?8000:2600),!!undoWindow);
 }
 const notify=(text,id)=>feedback($('#flash')||$('dialog[open] .dialog-status')||$('#toast'),text,id);
 let saveTimer;
@@ -508,7 +514,7 @@ async function start(mode){
   }
   if(token!==loadId||!dialog.open)return;
   const startIndex=mode==='learn'?Math.min(st.cursor[book]||0,cache[book].length):0;
-  session={mode,book,entries,startIndex,historyCount:0,pos:0,completed:0,reveal:false,marked:new Set(),dueBeforeMark:new Map()};
+  session={mode,book,entries,startIndex,historyCount:0,pos:0,completed:0,reveal:false,marked:new Map()};
   location.hash='study';card()
  }catch(error){
   console.warn('无法启动背词',error);
@@ -581,7 +587,7 @@ function card(direction=1){
 function speakableStatus(word){
  $('#study-live').textContent=word.trans.join('；');
 }
-function flash(text,id){const n=$('#flash');if(n)feedback(n,text,id)}
+function flash(text,id){feedback($('#flash'),text,id,undefined,id?3000:undefined)}
 function updateFuzzyButton(entry){
  const button=$('[data-act=toggleFuzzy]');
  if(!button)return;
@@ -593,7 +599,7 @@ function markFuzzy(key,word){
  if(st.fuzzy[id])return;
  st.fuzzy[id]={key,word:brief(key,word)};
  if(session){
-  session.marked.add(key);
+  session.marked.set(id,null);
   updateFuzzyButton({key,word});
  }else syncResult(id);
  persist();
@@ -611,14 +617,23 @@ function step(){
  if(!s.reveal){s.reveal=true;card();return}
  if(s.pos===s.completed){
   const current=st.due[e.key];
-  const original=e.originalKey&&e.originalKey!==e.key?st.due[e.originalKey]:null;
+  const moved=e.originalKey&&e.originalKey!==e.key;
+  const original=moved?st.due[e.originalKey]:null;
   const sameWord=record=>record&&normalize(record.word.name)===normalize(e.word.name);
   const previous=sameWord(current)?current:sameWord(original)?original:null;
-  const previousDue=current?{...current}:sameWord(original)?{...original}:null;
-  if(sameWord(original))delete st.due[e.originalKey];
-  const interval=StudySchedule.reviewInterval(previous?.interval,s.marked.has(e.key));
-  if(interval===0)s.dueBeforeMark.set(e.key,{previous:previousDue});
-  st.due[e.key]={word:brief(e.key,e.word),interval,at:Date.now()+(interval?interval*86400000:60000)};
+  // During catalog migration the destination can still belong to another word.
+  const key=moved&&current&&!sameWord(current)?e.originalKey:e.key;
+  if(!moved||!st.due[key]||sameWord(st.due[key])){
+   if(key!==e.originalKey&&sameWord(original))delete st.due[e.originalKey];
+   const now=Date.now(),interval=StudySchedule.reviewInterval(previous?.interval,false);
+   const normal={word:brief(key,e.word),interval,at:now+interval*86400000};
+   const id=wordId(e.key,e.word.name);
+   if(s.marked.has(id)){
+    const short={...normal,interval:0,at:now+60000};
+    st.due[key]=short;
+    s.marked.set(id,{key,short,normal});
+   }else st.due[key]=normal;
+  }
   if(s.mode==='learn'){
    st.cursor[s.book]=(st.cursor[s.book]||0)+1;
    const today=dateKey();
@@ -716,7 +731,7 @@ function removeFuzzy(id){
  const entry=st.fuzzy[id];if(!entry)return;
  const position=Object.keys(st.fuzzy).indexOf(id);
  delete st.fuzzy[id];persist();
- if(session){session.marked.delete(entry.key);updateFuzzyButton(session.entries[session.pos]);flash('已移除 '+entry.word.name);return}
+ if(session){session.marked.delete(id);updateFuzzyButton(session.entries[session.pos]);flash('已移除 '+entry.word.name);return}
  syncResult(id);
  const records=st.fuzzy;
  feedback($('#toast'),'已移除 '+entry.word.name,null,()=>{
@@ -740,16 +755,15 @@ document.addEventListener('click',async e=>{
   if(st.cursor[index]>=books[index].total)confirmRestart();else start('learn');return
  }
  if(b.hasAttribute('data-undo-fuzzy')){
+  if(b.undoUntil!==undefined&&(!b.isConnected||performance.now()>=b.undoUntil))return;
   if(b.fuzzySnapshot&&b.fuzzySnapshot!==st.fuzzy)return;
   const id=b.dataset.undoFuzzy,entry=st.fuzzy[id];
   if(!entry)return;
   if(session){
-   session.marked.delete(entry.key);
-   const dueSnap=session.dueBeforeMark?.get(entry.key);
-   if(dueSnap&&(!b.dueSnapshot||b.dueSnapshot===st.due)&&st.due[entry.key]?.interval===0){
-    if(dueSnap.previous)st.due[entry.key]=dueSnap.previous;
-    else delete st.due[entry.key];
-    session.dueBeforeMark.delete(entry.key);
+   const schedule=session.marked.get(id);
+   session.marked.delete(id);
+   if(schedule&&b.dueSnapshot===st.due&&st.due[schedule.key]===schedule.short){
+    st.due[schedule.key]=schedule.normal;
    }
   }
   delete st.fuzzy[id];persist();
