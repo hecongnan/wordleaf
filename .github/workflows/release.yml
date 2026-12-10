@@ -42,10 +42,12 @@ jobs:
           gh release download "$RELEASE_TAG" -p "$apk" -p Wordleaf-Desktop.html -D build/release
           "$tools/zipalign" -c 4 "build/release/$apk"
           "$tools/apksigner" verify --min-sdk-version "$ANDROID_MIN_API" "build/release/$apk"
+          "$tools/aapt2" version
           badging=$("$tools/aapt2" dump badging "build/release/$apk")
-          grep -Fq "package: name='com.wordleaf.study'" <<< "$badging"
+          printf '%s\n' "$badging"
+          grep -Eq "^package: name='com\.wordleaf\.study'( |$)" <<< "$badging"
           grep -Fq "versionCode='$version_code' versionName='$version'" <<< "$badging"
-          grep -Fx "sdkVersion:'$ANDROID_MIN_API'" <<< "$badging"
+          grep -Fx -e "sdkVersion:'$ANDROID_MIN_API'" -e "minSdkVersion:'$ANDROID_MIN_API'" <<< "$badging"
           grep -Fx "targetSdkVersion:'$ANDROID_PLATFORM_VERSION'" <<< "$badging"
           LC_ALL=C python3 scripts/build-desktop.py
           cmp build/Wordleaf-Desktop.html build/release/Wordleaf-Desktop.html
