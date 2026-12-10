@@ -428,8 +428,7 @@ function show(body){
 function fuzzyRow([id,{key,word}]){
  const resolved=lookupWord(key,word)||word;
  return resultRow(key,{...resolved,trans:resolved.trans||['展开查看释义']},
-  '<button class="outline" data-forget="'+esc(id)+'" aria-label="移除 '+esc(word.name)+'">移除</button>')
-  .replace('data-key=',()=>'data-fuzzy-id="'+esc(id)+'" data-key=');
+  '<button class="outline" data-forget="'+esc(id)+'" aria-label="移除 '+esc(word.name)+'">移除</button>',id);
 }
 function fillFuzzyGlosses(book){
  if(page!=='fuzzy')return;
@@ -883,10 +882,11 @@ const backupUI=createBackupUI({
  storage,localApp,dialog,show,notify,clearToast:()=>clearFeedback($('#toast')),loadBook,lookupWord,render,
  getProgress:()=>st,
  replaceProgress(progress){
-  const previous=st;
+  const previous=st,hadPendingSave=!!saveTimer;
   st={...progress,revision:previous.revision||0};
   if(persist(true))return true;
   st=previous;
+  if(hadPendingSave)saveTimer=setTimeout(flushProgress,1200);
   return false;
  }
 });

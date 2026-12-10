@@ -33,12 +33,45 @@ test('malformed state cannot replace the healthy native copy', () => {
   const healthy={...${empty},revision:1};
   const storage={raw:JSON.stringify({...${empty},selected:99,cursor:null,revision:99}),
    getItem(){return this.raw},setItem(key,text){this.raw=text}};
-  const native={readProgress(){return JSON.stringify(healthy)},saveProgress(text){this.raw=text}};
+  const native={readProgress(){return JSON.stringify(healthy)},saveProgress(text){this.raw=text;return true}};
   const state=ProgressState.load(books,storage,native);
   return JSON.stringify([state.selected,JSON.parse(storage.raw).selected,JSON.parse(native.raw).selected])
  })()`);
  assert.equal(restored, '[0,0,0]');
  assert.throws(() => run(`ProgressBackup.clean({...${empty},cursor:{0:999999}},books,{clampCursors:false})`), /格式无效/);
+});
+
+test('Android save must succeed before the WebView mirror changes', () => {
+ const outcome = run(`(() => {
+  const prior={... ${empty},revision:1};
+  const next={...prior,goal:30,revision:2};
+  const storage={raw:JSON.stringify(prior),setItem(key,value){this.raw=value}};
+  const rejected=ProgressState.write(next,storage,{saveProgress:()=>false});
+  const threw=ProgressState.write(next,storage,{saveProgress(){throw Error('disk write failed')}});
+  const previousGoal=JSON.parse(storage.raw).goal;
+  const committed=ProgressState.write(next,storage,{saveProgress:()=>true});
+  const noStorage={setItem(){throw Error('quota')}};
+  return JSON.stringify([rejected,threw,previousGoal,committed,JSON.parse(storage.raw).goal,
+   ProgressState.write(next,noStorage,{saveProgress:()=>true}),ProgressState.write(next,noStorage)]);
+ })()`);
+ assert.deepEqual(JSON.parse(outcome), [false, false, 20, true, 30, true, false]);
+});
+
+test('backup size is measured in UTF-8 bytes at the 32 MiB limit', () => {
+ const file = run(`ProgressBackup.encode(${empty},books)`);
+ const limit = run('ProgressBackup.limit');
+ assert.equal(limit, 32 * 1024 * 1024);
+ const prefix = file.slice(0, -1) + ',"note":"';
+ const tail = '"}';
+ const remaining = limit - Buffer.byteLength(prefix + tail);
+ context.largeBackup = prefix + '词'.repeat(Math.floor(remaining / 3)) + ' '.repeat(remaining % 3) + tail;
+ try {
+  assert.equal(run('ProgressBackup.byteLength(largeBackup)'), limit);
+  assert.equal(run('ProgressBackup.decode(largeBackup,books).progress.goal'), 20);
+  assert.throws(() => run('ProgressBackup.decode(largeBackup+" ",books)'), /超过 32 MB/);
+ } finally {
+  delete context.largeBackup;
+ }
 });
 
 test('portable backups strip unknown properties and accept older and reordered directories', () => {
@@ -171,14 +204,16 @@ test('parseOnlineEntry parses dictionaryapi.dev v2 payloads safely and CSP/Andro
  assert.doesNotMatch(mainActivity, /freedictionaryapi\.com/);
 });
 
-function studyApp(initialDue = {}) {
+function studyApp(initialDue = {}, {backup, write = () => true} = {}) {
  const day = '2026-01-02';
  const startedAt = Date.parse(day);
  let elapsed = 0;
  let timerId = 0;
  const timers = new Map();
  const nodes = new Map();
- const state = {...JSON.parse(empty), due: initialDue};
+ let backupActions;
+ const state = backup ? JSON.parse(run(`JSON.stringify(ProgressBackup.decode(${JSON.stringify(backup)},books).progress)`))
+  : {...JSON.parse(empty), due: initialDue};
  const words = [{name: 'alpha', trans: ['甲']}, {name: 'beta', trans: ['乙']}];
 
  function node(tag) {
@@ -217,10 +252,10 @@ function studyApp(initialDue = {}) {
   getElementById: () => ({textContent: JSON.stringify(words), remove() {}})
  });
  const app = vm.createContext({
-  console, document, window: node(), location: {hash: '#books'},
+  console, document, window: node(), location: {hash: backup ? '#fuzzy' : '#books'},
   matchMedia: () => ({matches: true, addEventListener() {}}),
-  ProgressState: {load: () => state, dateKey: () => day, write: () => true},
-  createBackupUI: () => ({}),
+  ProgressState: {load: () => state, dateKey: () => day, write},
+  createBackupUI(actions) { backupActions = actions; return {}; },
   Date: class extends Date { static now() { return startedAt + elapsed; } },
   performance: {now: () => elapsed},
   setTimeout(fn, delay) {
@@ -240,6 +275,9 @@ function studyApp(initialDue = {}) {
  const press = key => document.querySelector('#dialog').dispatch('keydown', {key, preventDefault() {}});
  return {
   state, day, startedAt,
+  view: () => document.querySelector('#view').innerHTML,
+  replaceProgress: progress => backupActions.replaceProgress(progress),
+  status: () => document.querySelector('#flash').children[0],
   start(mode) {
    const button = node('button');
    button.dataset.act = mode;
@@ -259,6 +297,38 @@ function studyApp(initialDue = {}) {
   sheetFocused: () => document.activeElement === document.querySelector('#sheet')
  };
 }
+
+test('imported punctuation stays escaped in fuzzy row attributes and text', () => {
+ const name = `rock "n" roll & it's music`;
+ const key = '0-0';
+ const id = '0:' + name;
+ const progress = {...JSON.parse(empty), catalogRevision: 1,
+  fuzzy: {[id]: {key, word: {name, trans: ['音乐']}}}};
+ const backup = run(`ProgressBackup.encode(${JSON.stringify(progress)},books)`);
+ const html = studyApp({}, {backup}).view();
+ const escaped = 'rock &quot;n&quot; roll &amp; it&#39;s music';
+ assert.ok(html.includes(`data-key="0-0" data-fuzzy-id="0:${escaped}"`));
+ assert.ok(html.includes(`data-say="${escaped}" aria-label="朗读 ${escaped}"`));
+ assert.ok(html.includes(`data-forget="0:${escaped}" aria-label="移除 ${escaped}"`));
+ assert.ok(html.includes(`<b lang="en">${escaped}</b>`));
+});
+
+test('a rejected backup replacement preserves the prior state and its scheduled save', async () => {
+ const attemptedGoals = [];
+ const app = studyApp({}, {write(state) {
+  attemptedGoals.push(state.goal);
+  return state.goal === 20;
+ }});
+ await app.start('learn');
+ await app.press('ArrowRight');
+ await app.press('ArrowRight');
+ assert.equal(app.state.cursor[0], 1);
+ assert.equal(app.replaceProgress({...JSON.parse(empty), goal: 30}), false);
+ assert.equal(app.status(), '未能保存本次学习记录，请导出备份。');
+ app.advance(1200);
+ assert.deepEqual(attemptedGoals, [30, 20]);
+ assert.equal(app.state.cursor[0], 1);
+});
 
 const reviewRecord = (name, interval = 7) => ({word: {name}, interval, at: 1});
 const dayMs = 86400000;

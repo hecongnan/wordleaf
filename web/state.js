@@ -18,22 +18,25 @@ const st=nativeRecord&&(!webRecord||(nativeRecord.revision||0)>(webRecord.revisi
  ?nativeRecord:webRecord||readProgress(localRaw,books,true)||readProgress(nativeRaw,books,true)||defaults();
 if(localApp&&(webRecord||nativeRecord)){
  const snapshot=JSON.stringify(st);
- try{
-  if(st!==webRecord||localRaw!==snapshot)storage.setItem(progressKey,snapshot);
- }catch(error){console.warn('无法同步浏览器记录',error)}
- try{
-  if(st!==nativeRecord||nativeRaw!==snapshot)localApp.saveProgress(snapshot);
- }catch(error){console.warn('无法同步 Android 记录',error)}
+ if(st!==nativeRecord||nativeRaw!==snapshot)writeSnapshot(snapshot,storage,localApp);
+ else if(st!==webRecord||localRaw!==snapshot)writeSnapshot(snapshot,storage);
 }
 return st;
 }
-function write(st,storage,localApp){
- const snapshot=JSON.stringify(st);let saved=false;
- try{storage.setItem(progressKey,snapshot);saved=true}catch(error){console.warn('浏览器记录写入失败',error)}
+function writeSnapshot(snapshot,storage,localApp){
  if(localApp){
-  try{saved=localApp.saveProgress(snapshot)||saved}catch(error){console.warn('Android 记录写入失败',error)}
+  try{
+   if(!localApp.saveProgress(snapshot)){
+    console.warn('Android 记录写入失败');
+    return false;
+   }
+  }catch(error){console.warn('Android 记录写入失败',error);return false}
  }
- return saved;
+ try{storage.setItem(progressKey,snapshot);return true}
+ catch(error){console.warn('浏览器记录写入失败',error);return !!localApp}
+}
+function write(st,storage,localApp){
+ return writeSnapshot(JSON.stringify(st),storage,localApp);
 }
 return {dateKey,load,write};
 })();

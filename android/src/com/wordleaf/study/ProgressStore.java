@@ -2,6 +2,8 @@ package com.wordleaf.study;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.system.ErrnoException;
+import android.system.Os;
 import android.util.AtomicFile;
 import android.util.JsonReader;
 import android.util.JsonToken;
@@ -16,14 +18,15 @@ import java.io.OutputStreamWriter;
 import java.io.StringReader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 final class ProgressStore {
-    private static final int LIMIT = 8 * 1024 * 1024;
-    private static final long SAVE_TIMEOUT_MS = 5000;
+    private static final int LIMIT = BackupExport.LIMIT;
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private static volatile String latest;
     private static boolean legacyCleared;
@@ -68,16 +71,22 @@ final class ProgressStore {
 
     boolean save(String value) {
         if (!valid(value)) return false;
+        Future<Boolean> write = DISK.submit(() -> writeSnapshot(value));
+        boolean interrupted = false;
         try {
-            return Boolean.TRUE.equals(
-                DISK.submit(() -> writeSnapshot(value)).get(SAVE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-        } catch (TimeoutException e) {
-            Log.w(MainActivity.TAG, "Timed out writing progress file", e);
-            return false;
-        } catch (Exception e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            // Wait for the actual result so a failed import cannot commit after the UI rolls back.
+            while (true) {
+                try {
+                    return write.get();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+        } catch (ExecutionException e) {
             Log.w(MainActivity.TAG, "Cannot save progress", e);
             return false;
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -103,9 +112,15 @@ final class ProgressStore {
             Writer writer = new OutputStreamWriter(output, StandardCharsets.UTF_8);
             writer.write(value);
             writer.flush();
+            output.getFD().sync();
+            long writtenInode = Os.fstat(output.getFD()).st_ino;
             snapshot.finishWrite(output);
             output = null;
-        } catch (IOException | RuntimeException e) {
+            // AtomicFile can log a commit failure without throwing.
+            try (FileInputStream input = snapshot.openRead()) {
+                if (Os.fstat(input.getFD()).st_ino != writtenInode) throw new IOException("Progress file was not replaced");
+            }
+        } catch (IOException | ErrnoException | RuntimeException e) {
             if (output != null) snapshot.failWrite(output);
             Log.w(MainActivity.TAG, "Cannot write progress file", e);
             return false;

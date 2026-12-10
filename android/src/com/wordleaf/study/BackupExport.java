@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 final class BackupExport {
-    private static final int LIMIT = 32 * 1024 * 1024;
+    static final int LIMIT = 32 * 1024 * 1024;
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private static final String PREFIX = "wordleaf-export-";
     private final WeakReference<MainActivity> owner;

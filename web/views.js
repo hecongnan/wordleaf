@@ -16,9 +16,10 @@ function bookGrid(cursor){
  return '<div class="shelf-grid">'+shelves.map(([title,description,ids,color])=>`<section class="shelf-group" style="--shelf-accent:${color}"><h2>${title}</h2><p>${description}</p><div class="plank">${ids.map(id=>volume(id,cursor[id]||0)).join('')}</div></section>`).join('')+'</div>'
 }
 const btn=(action,label,cl='primary')=>'<button class="'+cl+'" data-act="'+action+'">'+label+'</button>';
-function resultRow(key,word,action){
+function resultRow(key,word,action,fuzzyId){
  const book=Number(key.split('-')[0]);
- return '<article class="search-hit result-row" data-key="'+esc(key)+'"><details><summary><b lang="en">'+esc(word.name)+'</b><small>'+esc(key.startsWith('api:')?'在线词典':books[book].level)+'</small><span class="short-gloss">'+esc(word.trans[0])+'</span></summary><div class="full-gloss"></div></details><div class="result-actions"><button class="iconbtn" data-say="'+esc(word.name)+'" aria-label="朗读 '+esc(word.name)+'">'+icon('sound')+'</button>'+action+'</div></article>';
+ const fuzzyAttribute=fuzzyId===undefined?'':' data-fuzzy-id="'+esc(fuzzyId)+'"';
+ return '<article class="search-hit result-row" data-key="'+esc(key)+'"'+fuzzyAttribute+'><details><summary><b lang="en">'+esc(word.name)+'</b><small>'+esc(key.startsWith('api:')?'在线词典':books[book].level)+'</small><span class="short-gloss">'+esc(word.trans[0])+'</span></summary><div class="full-gloss"></div></details><div class="result-actions"><button class="iconbtn" data-say="'+esc(word.name)+'" aria-label="朗读 '+esc(word.name)+'">'+icon('sound')+'</button>'+action+'</div></article>';
 }
 return {icon,btn,bookGrid,resultRow};
 })();

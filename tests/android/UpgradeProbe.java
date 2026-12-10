@@ -190,6 +190,19 @@ public final class UpgradeProbe extends Instrumentation {
         JSONObject nativeData = snapshot("WordleafLocal.readProgress()");
         require(nativeData.getJSONObject("cursor").getInt("0") == 2, "Native progress was not advanced");
         verifyDiskProgress(nativeData, 2, true);
+        Class<?> store = activity.getClassLoader().loadClass("com.wordleaf.study.ProgressStore");
+        Method valid = store.getDeclaredMethod("valid", String.class);
+        valid.setAccessible(true);
+        int limit = 32 * 1024 * 1024;
+        String prefix = "{\"selected\":0,\"goal\":20,\"cursor\":{},\"days\":{},\"due\":{},\"note\":\"";
+        String suffix = "\"}";
+        int remaining = limit - prefix.length() - suffix.length();
+        StringBuilder boundary = new StringBuilder(prefix);
+        for (int i = 0; i < remaining / 3; i++) boundary.append('词');
+        for (int i = 0; i < remaining % 3; i++) boundary.append(' ');
+        boundary.append(suffix);
+        require((boolean) valid.invoke(null, boundary.toString()) &&
+            !(boolean) valid.invoke(null, boundary.append(' ').toString()), "Progress size limit must be 32 MiB in UTF-8");
         Uri update = Uri.parse("content://com.wordleaf.study.updates/update.apk");
         try {
             activity.getContentResolver().openFileDescriptor(update, "w");
