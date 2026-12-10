@@ -2,6 +2,8 @@ package com.wordleaf.probe;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ContentProvider;
+import android.content.ContentProviderClient;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -210,11 +212,19 @@ public final class UpgradeProbe extends Instrumentation {
         } catch (FileNotFoundException | SecurityException expected) {
             // Read access is restricted to the APK path and a URI grant.
         }
-        try {
-            activity.getContentResolver().getType(update.buildUpon().appendPath("other.apk").build());
-            throw new Exception("Update provider accepted wrong path");
-        } catch (IllegalArgumentException | SecurityException expected) {
-            // The provider rejected a different path.
+        try (ContentProviderClient client = activity.getContentResolver().acquireContentProviderClient(update)) {
+            require(client != null, "Update provider unavailable");
+            ContentProvider provider = client.getLocalContentProvider();
+            require(provider != null, "Update provider is not local to the target process");
+            require("application/vnd.android.package-archive".equals(provider.getType(update)),
+                "Update provider rejected the installer URI");
+            try {
+                // ContentResolver.getType can turn the provider's exception into null.
+                provider.getType(update.buildUpon().appendPath("other.apk").build());
+                throw new Exception("Update provider accepted wrong path");
+            } catch (IllegalArgumentException | SecurityException expected) {
+                // The provider rejected a different path.
+            }
         }
         Class<?> updater = activity.getClassLoader().loadClass("com.wordleaf.study.AppUpdates");
         Method newer = updater.getDeclaredMethod("newer", String.class, String.class);
