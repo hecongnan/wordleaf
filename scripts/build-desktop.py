@@ -27,6 +27,11 @@ def embedded_json(path):
 def build():
     page = utf8(WEB / "index.html")
     css = utf8(WEB / "style.css")
+    def embed_wallpaper(match):
+        data = base64.b64encode((WEB / match[1]).read_bytes()).decode("ascii")
+        return f"url(data:image/webp;base64,{data})"
+
+    css = re.sub(r"url\(([A-Za-z]+\.webp)\)", embed_wallpaper, css)
     if re.search(r"</style", css, re.I):
         raise ValueError("Unexpected HTML style terminator")
     page = insert(page, '<link rel="stylesheet" href="style.css">', f"<style>{css}</style>")

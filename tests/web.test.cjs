@@ -170,3 +170,52 @@ test('parseOnlineEntry parses dictionaryapi.dev v2 payloads safely and CSP/Andro
  assert.match(mainActivity, /\/api\/v2\/entries\/en\//);
  assert.doesNotMatch(mainActivity, /freedictionaryapi\.com/);
 });
+
+test('review plan uses local day boundaries and sorts the next review', () => {
+ const result = run(`(() => {
+  const now = new Date(2026, 11, 31, 23);
+  const due = [48,24,23,23.5,22].map(hour=>({at:+new Date(2026,11,31,Math.floor(hour),hour%1*60)}));
+  const {groups,next} = StudySchedule.plan(due,now);
+  return [...groups.map(group=>group.length), next===due[3]];
+ })()`);
+ assert.deepEqual(Array.from(result), [2,1,1,1,true]);
+});
+
+test('dashboard reflects progress and exposes the correct study action', () => {
+ const scope = vm.createContext({});
+ for (const file of [...modules,'views','services','dashboard']) {
+  vm.runInContext(fs.readFileSync(path.join(web,file+'.js'),'utf8'),scope);
+ }
+ assert.deepEqual(Array.from(vm.runInContext('[0,4,5,9,10,16,17,19,20,23].map(Dashboard.period)',scope)),
+  ['night','night','dawn','dawn','day','day','dusk','dusk','night','night']);
+ for(const [count,action] of [[0,'开始学习'],[1,'继续学习'],[2607,'重新学习']]){
+  const html=vm.runInContext(`Dashboard.render({... ${empty},cursor:{0:${count}},days:{[ProgressState.dateKey()]:30}})`,scope);
+  assert.ok(html.includes(action));
+  assert.match(html,/aria-valuenow="100"/);
+ }
+});
+
+test('revealing and revisiting never count a word twice, including prior groups', () => {
+ const result=run(`(()=>{
+  const st=${empty}, words=[{name:'one'},{name:'two'}];
+  st.cursor[0]=1;
+  const session=StudySession.create('learn',0,[{word:words[1],key:'0-1'}],1);
+  const now=+new Date(2026,11,31,23,59,45);
+  const step=()=>StudySession.advance(session,st,(_,word)=>word,now);
+  session.marked.add('0-1');
+  const changes=[step(),StudySession.previous(session,words),step(),step(),step(),step()];
+  StudySession.previous(session,words);
+  return [...changes,step(),st.cursor[0],st.days['2026-12-31'],st.due['0-1'].at-now,Object.keys(st.due).length];
+ })()`);
+ assert.deepEqual(Array.from(result),['revealed',true,'revisited','revealed','completed','end','revisited',2,1,60000,1]);
+});
+
+test('the original ink painting is the only bitmap background packaged for offline use', () => {
+ const css = fs.readFileSync(path.join(web,'style.css'),'utf8');
+ const assets = [...css.matchAll(/url\(([A-Za-z]+\.webp)\)/g)].map(match=>match[1]);
+ const android = fs.readFileSync(path.join(web,'../android/src/com/wordleaf/study/MainActivity.java'),'utf8');
+ assert.deepEqual(assets,['InkMist.webp']);
+ assert.deepEqual(fs.readdirSync(web).filter(file=>file.endsWith('.webp')),assets);
+ assert.ok(android.includes('"InkMist.webp"'));
+ assert.equal(fs.readFileSync(path.join(web,'InkMist.webp')).toString('ascii',8,12),'WEBP');
+});

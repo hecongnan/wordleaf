@@ -48,7 +48,8 @@ public final class MainActivity extends Activity {
     static final int WRITE_BACKUP = 205;
     private static final int PAPER = Color.rgb(248, 249, 245);
     private static final Set<String> ASSETS = new HashSet<>(Arrays.asList(
-        "index.html", "app.js", "backup.js", "catalog.js", "catalog-migration.js", "dictionary.js", "state.js", "study.js", "views.js", "backup-ui.js", "style.css", "CET4_T.json", "CET6_T.json",
+        "InkMist.webp",
+        "index.html", "services.js", "scenery.js", "dashboard.js", "app.js", "backup.js", "catalog.js", "catalog-migration.js", "dictionary.js", "state.js", "study.js", "views.js", "backup-ui.js", "style.css", "CET4_T.json", "CET6_T.json",
         "Level4luan_2_T.json", "Level8luan_2_T.json", "KaoYan_3_T.json",
         "XDF_CET6_Luan.json", "HongBao_2026.json", "examples-LICENSE.txt"));
     private static final Pattern DICTIONARY = Pattern.compile("/api/v2/entries/en/[a-z][a-z '\u2019-]{0,79}");
@@ -278,6 +279,7 @@ public final class MainActivity extends Activity {
     private static String mime(String name) {
         if (name.endsWith(".html")) return "text/html";
         if (name.endsWith(".js")) return "text/javascript";
+        if (name.endsWith(".webp")) return "image/webp";
         if (name.endsWith(".css")) return "text/css";
         if (name.endsWith(".json")) return "application/json";
         return "text/plain";

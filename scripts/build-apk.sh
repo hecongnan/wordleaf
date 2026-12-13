@@ -6,7 +6,7 @@ mkdir -p build
 stage=$(mktemp -d build/apk.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/classes" "$stage/assets"
-cp web/{index.html,app.js,backup.js,catalog.js,catalog-migration.js,dictionary.js,state.js,study.js,views.js,backup-ui.js,style.css,examples-LICENSE.txt} "$stage/assets/"
+cp web/{InkMist.webp,index.html,services.js,scenery.js,dashboard.js,app.js,backup.js,catalog.js,catalog-migration.js,dictionary.js,state.js,study.js,views.js,backup-ui.js,style.css,examples-LICENSE.txt} "$stage/assets/"
 cp web/{CET4_T,CET6_T,KaoYan_3_T,Level4luan_2_T,Level8luan_2_T,XDF_CET6_Luan,HongBao_2026}.json "$stage/assets/"
 "$tools/aapt2" compile --dir android/res -o "$stage/resources.zip"
 "$tools/aapt2" link -o "$stage/base.apk" --manifest android/AndroidManifest.xml -I "$platform" -A "$stage/assets" "$stage/resources.zip"

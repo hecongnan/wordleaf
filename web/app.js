@@ -53,6 +53,8 @@ function feedback(node,text,undoId,onUndo){
  scheduleFeedbackDismiss(node,(undoId||onUndo)?8000:2600);
 }
 const notify=(text,id)=>feedback($('#flash')||$('dialog[open] .dialog-status')||$('#toast'),text,id);
+const {cache,readBook,loadBook}=createLibrary();
+const speak=createSpeaker(localApp,notify);
 let saveTimer;
 function flushProgress(){
  if(!saveTimer)return true;
@@ -71,18 +73,7 @@ document.addEventListener('visibilitychange',()=>{
  if(document.hidden)flushProgress();
  else if(!session&&['home','review'].includes(page))render();
 });
-const tabs={home:'学习总览',books:'单词书架',review:'复习计划',fuzzy:'模糊单词',search:'搜索单词'};
-const daily=[
- ['embrace','ɪmˈbreɪs','v. 拥抱；欣然接受','Embrace the chance to learn something new.'],
- ['cultivate','ˈkʌltɪveɪt','v. 培养；耕作','Reading helps cultivate curiosity.'],
- ['explore','ɪkˈsplɔːr','v. 探索；探究','Explore one new idea each day.'],
- ['persist','pərˈsɪst','v. 坚持；持续','Small habits persist with practice.'],
- ['reflect','rɪˈflekt','v. 反思；反映','Take a moment to reflect on what you learned.'],
- ['adapt','əˈdæpt','v. 适应；改编','Plants adapt to changes in their environment.'],
- ['notice','ˈnoʊtɪs','v. 注意到；n. 通知','Did you notice how the light changed?'],
- ['connect','kəˈnekt','v. 连接；联系','Try to connect each new word with a familiar idea.']
-];
-const pick=()=>daily[Math.floor(Date.parse(dateKey())/86400000)%daily.length];
+const tabs={home:'今日学习',books:'单词书架',review:'复习计划',fuzzy:'模糊单词',search:'搜索单词'};
 let page,session,loadId=0;
 let searchText='',fuzzyLimit=20,searchTimer;
 const onlineWords=new Map();
@@ -293,39 +284,15 @@ async function searchWords(){
 }
 document.addEventListener('input',event=>{
  if(event.target.id!=='word-query')return;
- searchText=event.target.value;pendingLookup?.abort();pendingTranslation?.abort();
+ searchText=event.target.value;$('.daily-word')?.toggleAttribute('hidden',!!searchText.trim());pendingLookup?.abort();pendingTranslation?.abort();
  const online=$('.online-match');if(online)online.remove();clearTimeout(searchTimer);
  searchTimer=setTimeout(searchWords,350);
 });
-const menu=$('#mobile-menu'),menuButton=$('#open-menu'),mainNav=$('nav');
-const compactMenu=matchMedia('(max-width:780px), (pointer:coarse) and (max-width:960px)');
-menuButton.innerHTML=icon('menu')+' 菜单';
-function placeNavigation(){
- if(compactMenu.matches){menu.append(mainNav,$('#settings-entry'))}
- else{
-  if(menu.open)menu.close();
-  menuButton.after(mainNav,$('#settings-entry'));
- }
-}
-placeNavigation();compactMenu.addEventListener('change',()=>{placeNavigation();if(page==='home'&&!session)render()});
-menuButton.addEventListener('click',()=>{
- menu.showModal();menuButton.setAttribute('aria-expanded','true');
- document.body.classList.add('menu-open');
- (mainNav.querySelector('[aria-current="page"]')||$('#close-menu')).focus();
-});
-$('#close-menu').addEventListener('click',()=>menu.close());
-menu.addEventListener('click',event=>{
- if(event.target.closest('nav a')){menu.close();return}
- if(event.target!==menu)return;
- const bounds=menu.getBoundingClientRect();
- if(event.clientX<bounds.left||event.clientX>bounds.right||event.clientY<bounds.top||event.clientY>bounds.bottom)menu.close();
-});
-menu.addEventListener('close',()=>{
- menuButton.setAttribute('aria-expanded','false');document.body.classList.remove('menu-open');
- if(compactMenu.matches&&!document.querySelector('dialog[open]'))menuButton.focus();
-});
+$('#settings-entry').innerHTML=icon('settings');
+$('#settings-entry').setAttribute('aria-label','数据与设置');
+const navNames={home:'学习',books:'词书',review:'复习',fuzzy:'模糊词',search:'查词'};
 function renderNavigation(){
- $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>'<a href="#'+k+'" '+(page===k?'class="active" aria-current="page"':'')+'>'+icon(k)+v+'</a>').join('');
+ $('nav').innerHTML=Object.entries(tabs).map(([k,v])=>'<a href="#'+k+'" '+(page===k?'class="active" aria-current="page"':'')+'>'+icon(k)+navNames[k]+'</a>').join('');
  $('#crumb').innerHTML=icon('book')+' 学习空间 <span aria-hidden="true">/</span> '+tabs[page];
 }
 let reviewTimer,reviewGroups;
@@ -335,18 +302,12 @@ function reviewRows(entries,group){
  return entries.map(e=>'<li><b lang="en">'+esc(e.word.name)+'</b><small>'+(group===3?dayFormat.format(e.at)+' ':'')+(group===0?'待复习':timeFormat.format(e.at))+'</small></li>').join('');
 }
 function reviewPlan(){
- const now=new Date(),tomorrow=new Date(now),afterTomorrow=new Date(now);
- tomorrow.setHours(24,0,0,0);afterTomorrow.setHours(48,0,0,0);
- const groups=[[],[],[],[]],labels=['现在可复习','今天稍后','明天','更晚'];
- const ordered=Object.values(st.due).sort((a,b)=>a.at-b.at);
- for(const entry of ordered){
-  const group=entry.at<=now?0:entry.at<tomorrow?1:entry.at<afterTomorrow?2:3;
-  groups[group].push(entry);
- }
+ const {groups,tomorrow,afterTomorrow,next}=StudySchedule.plan(st.due);
+ const labels=['现在可复习','今天稍后','明天','更晚'];
  const time=at=>timeFormat.format(at);
  const date=at=>dayFormat.format(at);
  reviewGroups=groups;
- const next=ordered[groups[0].length];
+
  const count=groups[0].length;
  const headline=count?'现在可复习 '+count+' 词':next?'当前已复习完毕':'还没有复习计划';
  let html='<section class="item"><h2>'+headline+'</h2>';
@@ -363,6 +324,10 @@ function reviewPlan(){
  if(next)reviewTimer=setTimeout(()=>{if(location.hash==='#review'&&!session)render()},Math.max(100,Math.min(next.at,tomorrow.getTime())-Date.now()+50));
  return html;
 }
+document.addEventListener('keydown',event=>{
+ if(page!=='home'||session||document.querySelector('dialog[open]')||event.repeat||event.altKey||event.metaKey||event.ctrlKey||event.target.closest('button,a,input'))return;
+ if(event.key===' '){event.preventDefault();$('.launch button')?.click()}
+});
 let dayTimer;
 function render(){
  clearTimeout(reviewTimer);clearTimeout(dayTimer);
@@ -371,35 +336,19 @@ function render(){
  page=location.hash.slice(1);if(!Object.prototype.hasOwnProperty.call(tabs,page)){page='home';if(location.hash)history.replaceState(null,'','#home')}
  document.title='词叶 Wordleaf · '+tabs[page];
  if(page==='home'||page==='review'){
-  const midnight=new Date();midnight.setHours(24,0,0,0);
-  dayTimer=setTimeout(()=>{if(!session)render()},midnight-Date.now()+25);
+  const nextChange=new Date();
+  const hour=page==='home'?[5,10,17,20,24].find(h=>h>nextChange.getHours()):24;
+  nextChange.setHours(hour,0,0,0);
+  dayTimer=setTimeout(()=>{if(!session)render()},nextChange-Date.now()+25);
  }
  renderNavigation();$('#date').innerHTML=icon('date')+new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'});
- const b=books[st.selected],w=pick(),done=st.days[dateKey()]||0,due=page==='home'?Object.values(st.due).filter(v=>v.at<=Date.now()).length:0;
  let html='<h1>'+tabs[page]+'</h1>';
  if(page==='home'){
- const completed=st.cursor[st.selected]||0, percent=Math.min(100,Math.round(done/st.goal*100));
- html=`<div class="mast"><h1>学习空间</h1>${'<a class="soft" href="#search">搜索单词</a>'}</div>
- <div class="mobile-goal"><div><span>今日新学 <strong>${done} / ${st.goal}</strong></span>${btn('goal','调整目标','soft')}</div><progress aria-label="每日目标完成进度" max="${st.goal}" value="${Math.min(done,st.goal)}"></progress></div>
- <article class="feature" style="--binding:${b.binding}">
-  <div class="featurecopy"><span class="featurelabel">${icon('book')} 当前词书</span><h2>${b.name}</h2>
-  <p>已学 ${completed.toLocaleString()} / ${b.total.toLocaleString()} 词</p>
-  <div class="featureactions">${btn(completed>=b.total?'restart':'learn',icon('play')+(completed>=b.total?'重新学习':completed?'继续学习':'开始学习'))}<a class="swap" href="#books">切换词书</a></div></div>
-  <div class="bookstage" aria-hidden="true"><div class="orbit"></div><div class="physicalbook"><div class="jacket"><small>Wordleaf</small><strong>${b.level}</strong><em>${b.englishTitle}</em><i class="jacketart"></i><span>${b.name}</span></div></div></div>
- </article>
- <div class="mobile-shortcuts"><p>累计学习 <strong>${Object.values(st.cursor).reduce((sum,count)=>sum+count,0)} 词</strong></p><a href="#review">待复习 <strong>${due} 词 ›</strong></a><a href="#fuzzy">我的模糊词 <strong>${Object.keys(st.fuzzy).length} 词 ›</strong></a></div>
- <section class="spread"><div class="dailyplan"><div class="row"><h2>今日学习</h2>${btn('goal',icon('settings')+' 调整目标','soft')}</div>
- <div class="planbody"><div class="meter" role="progressbar" aria-label="每日目标完成进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}" style="--fill:${percent}%"><strong>${percent}<small>%</small></strong></div><div class="counts">
- <div><strong>${done}<small> / ${st.goal}</small></strong><span>今日新学</span></div>
- <a href="#review"><strong>${due}</strong><span>待复习</span></a>
- <div><strong>${Object.values(st.cursor).reduce((a,b)=>a+b,0)}</strong><span>累计学习</span></div></div></div></div>
- <article class="dailyquote"><div class="row"><span class="label">${icon('sun')} 每日一词</span>${btn('dailySound',icon('sound'),'iconbtn')}</div>
- <div class="quotehead"><h2 lang="en">${w[0]}</h2><small>/${w[1]}/</small></div><p>${w[2]}</p><footer lang="en">${w[3]}</footer></article></section>
- ${compactMenu.matches?'':'<div class="row sectionhead"><h2>单词书架</h2><a class="soft" href="#books">查看全部</a></div>'+bookGrid(st.cursor)}<div class="backup-entry">${btn('backup','学习记录备份','outline')}</div>`;
+  html=Dashboard.render(st);
  }else if(page==='books'){html+='<p class="intro">'+(touchShelf.matches?'点击词书查看介绍与学习进度。':'翻开封面，查看词书介绍与学习进度。')+'</p>'+bookGrid(st.cursor)+'<a class="source" href="https://github.com/RealKai42/qwerty-learner/tree/master/public/dicts" target="_blank" rel="noopener noreferrer">词库来源 · Qwerty Learner</a><a class="source" href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noopener noreferrer">双语例句 · English Vocabulary</a><a class="source" href="https://github.com/hecongnan/wordleaf/blob/main/web/XDF_CET6_Luan.json" target="_blank" rel="noopener noreferrer">新东方六级乱序版 · 收录词表</a><a class="source" href="https://github.com/RealKai42/qwerty-learner/blob/master/public/dicts/hongbaoshu-2026.json" target="_blank" rel="noopener noreferrer">2026 考研红宝书 · 词表来源</a>'}
  else if(page==='review'){html+=reviewPlan()}
  else if(page==='search'){
-  html+='<label class="word-search"><span>英文或中文释义</span><input type="search" id="word-query" value="'+esc(searchText)+'" placeholder="搜索单词或中文释义"></label><div id="search-results" aria-live="polite"></div>';
+  html+='<label class="word-search"><span>英文或中文释义</span><input type="search" id="word-query" value="'+esc(searchText)+'" placeholder="搜索单词或中文释义"></label><div id="search-results" aria-live="polite"></div>'+Dashboard.dailyWord();
  }else if(page==='fuzzy'){
   const entries=Object.entries(st.fuzzy);
   html+='<div class="fuzzy-toolbar"><span>共 '+entries.length+' 词</span>'+(entries.length?btn('fuzzy',icon('play')+' 开始背诵'):'')+'</div>';
@@ -408,7 +357,12 @@ function render(){
   if(entries.length>fuzzyLimit)html+=btn('moreFuzzy','显示更多','soft');
   if(Object.keys(st.saved).length)html+=btn('legacySaved','查看历史收藏','outline');
  }
- document.body.dataset.page=page;$('#view').innerHTML=html;if(page==='search'){searchWords();$('#word-query').focus()}if(page==='fuzzy')hydrateFuzzyGlosses(Object.entries(st.fuzzy).slice(0,fuzzyLimit));const sp=$('[data-act="dailySound"]');if(sp)sp.setAttribute('aria-label','朗读每日一词');
+ document.body.dataset.page=page;$('#view').innerHTML=html;
+ if(page==='home'){
+  document.body.dataset.period=Dashboard.period(new Date().getHours());
+  Scenery.paint();
+ }else delete document.body.dataset.period;
+ if(page==='search'){searchWords();$('.daily-word')?.toggleAttribute('hidden',!!searchText.trim());$('#word-query').focus()}if(page==='fuzzy')hydrateFuzzyGlosses(Object.entries(st.fuzzy).slice(0,fuzzyLimit));const sp=$('[data-act="dailySound"]');if(sp)sp.setAttribute('aria-label','朗读每日一词');
 }
 const dialog=$('#dialog');
 function show(body){
@@ -449,30 +403,6 @@ function hydrateFuzzyGlosses(entries){
   loadBook(book).then(()=>fillFuzzyGlosses(book),error=>console.warn('模糊词词书加载失败',error));
  }
 }
-const cache={},pendingBooks=new Map();
-async function readBook(book){
- if(cache[book])return cache[book];
- let task=pendingBooks.get(book);
- if(!task){
-  const id=books[book].id;
-  task=(async()=>{
-   const embedded=document.getElementById('dict-'+id);
-   if(embedded)return JSON.parse(embedded.textContent);
-   const response=await fetch(id+'.json');
-   if(!response.ok)throw Error('词书加载失败');
-   return response.json();
-  })();
-  pendingBooks.set(book,task);
- }
- try{return await task}
- finally{if(pendingBooks.get(book)===task)pendingBooks.delete(book)}
-}
-async function loadBook(book){
- const words=await readBook(book);
- cache[book]=words;
- document.getElementById('dict-'+books[book].id)?.remove();
- return words;
-}
 function leave(){
  if(location.hash==='#study'){flushProgress();history.back();}
  else dialog.close();
@@ -508,8 +438,8 @@ async function start(mode){
   }
   if(token!==loadId||!dialog.open)return;
   const startIndex=mode==='learn'?Math.min(st.cursor[book]||0,cache[book].length):0;
-  session={mode,book,entries,startIndex,historyCount:0,pos:0,completed:0,reveal:false,marked:new Set(),dueBeforeMark:new Map()};
-  location.hash='study';card()
+  session=StudySession.create(mode,book,entries,startIndex);
+  location.hash='study';card();
  }catch(error){
   console.warn('无法启动背词',error);
   if(token===loadId)show('<h2>词书加载失败</h2><p>请检查连接后重试。</p><div class="actions">'+btn(mode,'重新加载')+'</div>');
@@ -533,18 +463,26 @@ function card(direction=1){
  if(!entry){
   show('<h2>'+(s.entries.length>s.historyCount?'本组背诵完成':'当前没有待背词条')+'</h2><p>共完成 '+(s.pos-s.historyCount)+' 个词条。</p><div class="actions">'+(s.mode==='learn' && st.cursor[s.book]<cache[s.book].length?btn('continueGroup','继续背诵'):'')+(canGoBack?btn('previous','上一个单词','outline'):'')+btn('return','返回'+(s.mode==='fuzzy'?'模糊单词':'学习空间'))+'</div>');return
  }
- const w=entry.word,phonetic=w.usphone||w.ukphone;
+ const w=entry.word;
  let sheet=$('#sheet');
  if(!sheet){
-  show('<div class="study-tools"><button class="outline" data-act="return">退出</button><span id="study-progress"></span>'+
-   '<button class="iconbtn" data-act="studySound" aria-label="朗读当前单词" aria-keyshortcuts="S V">'+icon('sound')+'</button>'+
-   '<button class="outline" data-act="toggleFuzzy" aria-keyshortcuts="M"></button></div>'+
-   '<button id="sheet" aria-describedby="study-hint"></button><span id="study-hint" class="sr-only"></span><span id="study-live" class="sr-only" aria-live="polite"></span>'+
-   '<button class="previous-word" data-act="previous" aria-keyshortcuts="ArrowLeft">‹ 上一个单词</button><span id="flash" role="status"></span>');
+  show(`<div class="study-tools">
+    <button class="outline" data-act="return">退出</button>
+    <span id="study-progress"></span>
+    <button class="previous-word" data-act="previous" aria-keyshortcuts="ArrowLeft">‹ 上一个单词</button>
+   </div>
+   <button id="sheet" aria-describedby="study-hint"></button>
+   <div class="home-actions study-actions">
+    <button data-act="toggleFuzzy" aria-keyshortcuts="M"></button>
+    <button id="study-hint" data-act="advance"></button>
+    <button data-act="studySound" aria-label="朗读当前单词" aria-keyshortcuts="S V">${icon('sound')}朗读</button>
+   </div>
+   <span id="study-live" class="sr-only" aria-live="polite"></span><span id="flash" role="status"></span>`);
   dialog.setAttribute('aria-label','背词');
   sheet=$('#sheet');sheet.focus({preventScroll:true})
  }
  $('.previous-word').disabled=!canGoBack;
+ document.querySelector(".study-tools").style.setProperty("--group-progress",100*Math.max(0,s.pos-s.historyCount)/Math.max(1,s.entries.length-s.historyCount)+"%");
  $('#study-progress').textContent=Math.max(1,s.pos-s.historyCount+1)+' / '+Math.max(1,s.entries.length-s.historyCount);
  updateFuzzyButton(entry);
 
@@ -553,7 +491,7 @@ function card(direction=1){
  let reading=sheet.querySelector('.reading');
  if(!sameWord){
   reading=document.createElement('span');reading.className='reading';
-  reading.innerHTML='<strong class="focus-word" lang="en">'+esc(w.name)+'</strong>';
+  reading.innerHTML=Dashboard.headword(w);
   sheet.replaceChildren(reading);sheet.dataset.key=entry.key;sheet.scrollTop=0;
   if(moving && direction)reading.animate([{opacity:0,transform:'translateX('+direction*9+'px)'},{opacity:1,transform:'none'}],
    {duration:175,easing:'cubic-bezier(.2,.75,.3,1)'})
@@ -563,7 +501,7 @@ function card(direction=1){
  const details=reading.querySelector('.word-details');
  if(s.reveal && !details){
   const content=document.createElement('span');content.className='word-details';
-  content.innerHTML=(phonetic?'<span class="phonetic">/'+esc(phonetic)+'/</span>':'')+
+  content.innerHTML=
    '<span class="definition">'+definitionRows(w)+'</span>'+
    (w.example?'<span class="example"><span lang="en">'+esc(w.example[0])+'</span><span>'+esc(w.example[1])+'</span></span>':'');
   reading.append(content);
@@ -575,7 +513,7 @@ function card(direction=1){
   if(offset)title.animate([{transform:'translateY('+offset+'px)'},{transform:'none'}],
    {duration:205,easing:'cubic-bezier(.2,.75,.3,1)'})
  }
- $('#study-hint').textContent=s.reveal?'下一词':'查看释义';
+ $('#study-hint').textContent=s.reveal?'下一词  →':'查看释义';
  if(s.reveal&&sameWord&&!details)speakableStatus(w);
 }
 function speakableStatus(word){
@@ -586,7 +524,9 @@ function updateFuzzyButton(entry){
  const button=$('[data-act=toggleFuzzy]');
  if(!button)return;
  const marked=!!st.fuzzy[wordId(entry.key,entry.word.name)];
- button.textContent=marked?'已掌握 · 移除':'标为模糊';
+ button.innerHTML=icon('fuzzy')+(marked?'已标记':'标模糊');
+ button.setAttribute('aria-pressed',String(marked));
+ button.setAttribute('aria-label',marked?'移除模糊标记':'标为模糊');
 }
 function markFuzzy(key,word){
  const id=wordId(key,word.name),tell=session?flash:notify;
@@ -607,43 +547,19 @@ function toggleFuzzy(){
  else markFuzzy(entry.key,entry.word);
 }
 function step(){
- const s=session,e=s?.entries[s.pos];if(!e)return;
- if(!s.reveal){s.reveal=true;card();return}
- if(s.pos===s.completed){
-  const current=st.due[e.key];
-  const original=e.originalKey&&e.originalKey!==e.key?st.due[e.originalKey]:null;
-  const sameWord=record=>record&&normalize(record.word.name)===normalize(e.word.name);
-  const previous=sameWord(current)?current:sameWord(original)?original:null;
-  const previousDue=current?{...current}:sameWord(original)?{...original}:null;
-  if(sameWord(original))delete st.due[e.originalKey];
-  const interval=StudySchedule.reviewInterval(previous?.interval,s.marked.has(e.key));
-  if(interval===0)s.dueBeforeMark.set(e.key,{previous:previousDue});
-  st.due[e.key]={word:brief(e.key,e.word),interval,at:Date.now()+(interval?interval*86400000:60000)};
-  if(s.mode==='learn'){
-   st.cursor[s.book]=(st.cursor[s.book]||0)+1;
-   const today=dateKey();
-   st.days[today]=Math.min(Number.MAX_SAFE_INTEGER,(st.days[today]||0)+1);
-  }
-  persist();
- }
- s.pos++;s.completed=Math.max(s.completed,s.pos);s.reveal=false;card();
+ if(!session)return;
+ const change=StudySession.advance(session,st,brief);
+ if(change==='completed')persist();
+ if(change!=='end')card();
 }
 function previousWord(){
- if(!session)return;
- const s=session;
- if(s.pos===0){
-  if(!s.startIndex)return;
-  const index=--s.startIndex;
-  s.entries.unshift({key:s.book+'-'+index,word:cache[s.book][index]});
-  s.historyCount++;
-  s.completed++;
- }else{s.pos--}
- s.reveal=true;card(-1);$('#sheet').focus({preventScroll:true})
+ if(!session||!StudySession.previous(session,cache[session.book]))return;
+ card(-1);$('#sheet').focus({preventScroll:true});
 }
 dialog.addEventListener('click',event=>{
  if(event.target.closest('[data-act="previous"]')){previousWord();return}
  if(event.target.closest('[data-act="return"]')){leave();return}
- if(event.target.closest('#sheet')&&session&&!window.getSelection()?.toString())step();
+ if(event.target.closest('#sheet,#study-hint')&&session&&!window.getSelection()?.toString())step();
 });
 dialog.addEventListener('keydown',event=>{
  if(!session||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||event.repeat)return;
@@ -655,47 +571,6 @@ dialog.addEventListener('keydown',event=>{
  if(action==='s'||action==='v'){event.preventDefault();speak(entry.word.name)}
  if(action==='arrowright'||(action===' '&&!event.target.closest('button'))){event.preventDefault();step()}
 });
-let speakId=0;
-function refreshVoices(){
- return window.speechSynthesis?speechSynthesis.getVoices():[];
-}
-if(window.speechSynthesis){
- refreshVoices();
- speechSynthesis.addEventListener?.('voiceschanged',refreshVoices);
-}
-function waitForVoices(timeoutMs=700){
- const current=refreshVoices();
- if(current.length)return Promise.resolve(current);
- return new Promise(resolve=>{
-  let settled=false;
-  const finish=()=>{
-   if(settled)return;
-   settled=true;
-   clearTimeout(timer);
-   speechSynthesis.removeEventListener?.('voiceschanged',onChange);
-   resolve(refreshVoices());
-  };
-  const onChange=()=>{if(refreshVoices().length)finish()};
-  const timer=setTimeout(finish,timeoutMs);
-  speechSynthesis.addEventListener?.('voiceschanged',onChange);
-  if(refreshVoices().length)finish();
- });
-}
-async function speak(text){
- if(localApp?.speak?.(text))return;
- if(!window.speechSynthesis){notify('此浏览器未提供语音朗读');return}
- const token=++speakId;
- let voices=refreshVoices();
- if(!voices.length)voices=await waitForVoices(700);
- if(token!==speakId)return;
- const voice=voices.find(item=>item.localService&&/^en[-_]/i.test(item.lang));
- if(!voice){notify('当前设备没有可用的离线英语语音');return}
- const utterance=new SpeechSynthesisUtterance(text);
- utterance.voice=voice;
- utterance.lang=voice.lang;
- utterance.onerror=event=>{if(!['interrupted','canceled'].includes(event.error))notify('当前设备无法播放英语语音')};
- speechSynthesis.cancel();speechSynthesis.speak(utterance);
-}
 const bookInfo=$('#book-info');
 function openBookInfo(index){
  const {name,total,description}=books[index],learned=st.cursor[index]||0;
@@ -734,7 +609,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.hasAttribute('data-volume')||b.hasAttribute('data-study-book')){
   const index=Number(b.dataset.volume??b.dataset.studyBook);
-  if(b.hasAttribute('data-volume')&&touchShelf.matches){openBookInfo(index);return}
+  if(b.hasAttribute('data-volume')&&(page==='home'||touchShelf.matches)){openBookInfo(index);return}
   if(bookInfo.open)bookInfo.close();
   st.selected=index;persist();render();
   if(st.cursor[index]>=books[index].total)confirmRestart();else start('learn');return
@@ -771,12 +646,13 @@ document.addEventListener('click',async e=>{
  if(b.hasAttribute('data-forget')){removeFuzzy(b.dataset.forget);return}
  if(b.dataset.say)return speak(b.dataset.say);
  const a=b.dataset.act;if(!a)return;
- if(a==='settings'){if(menu.open)menu.close();return settings()}
+ if(a==='settings'){return settings()}
  if(a==='checkUpdate')return localApp?.checkUpdate();
  if(a==='legacySaved')return legacySaved();
  if(a==='migrateSaved')return migrateSaved();
  if(a==='restart')return confirmRestart();
  if(a==='confirmRestart'){st.cursor[st.selected]=0;persist(true);render();return start('learn')}
+
  if(a==='studySound')return speak(session.entries[session.pos].word.name);
  if(a==='toggleFuzzy')return toggleFuzzy();
  if(a==='translate'){
@@ -802,7 +678,7 @@ document.addEventListener('click',async e=>{
  }
  if(a==='retryOnline'){const slot=b.closest('.online-match');return lookupOnline(slot?.dataset.query,slot)}
  if(a==='retrySearch'){searchIndexes=null;return searchWords()}
- if(a==='dailySound')return speak(pick()[0]);
+ if(a==='dailySound')return speak(Dashboard.pick()[0]);
  if(a==='goal'){show('<h2>每日新词目标</h2><form id="goal"><label>每天学习 <input type="number" min="1" max="200" required value="'+st.goal+'"> 个新词</label><div class="actions"><button class="primary">保存目标</button></div></form>');$('#goal').onsubmit=e=>{e.preventDefault();st.goal=Number($('#goal input').value);persist();dialog.close();render()};return}
 });
 window.addEventListener('hashchange',()=>{
@@ -878,7 +754,6 @@ const backupUI=createBackupUI({
 });
 
 function wordleafBack(){
- if(menu.open){menu.close();return true}
  if(bookInfo.open){bookInfo.close();return true}
  if(dialog.open){leave();return true}
  if(page!=='home'){navigate('home');return true}
