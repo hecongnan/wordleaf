@@ -19,20 +19,29 @@ StudySchedule.plan=function(due,now=new Date()){
 // Session transitions have no DOM or storage dependencies.
 // completed is the first position which can still earn progress.
 const StudySession=(()=>{
- const {normalize}=ProgressBackup;
+ const {normalize,wordId}=ProgressBackup;
  function create(mode,book,entries,startIndex=0){
-  return {mode,book,entries,startIndex,historyCount:0,pos:0,completed:0,reveal:false,marked:new Set(),dueBeforeMark:new Map()};
+  return {mode,book,entries,startIndex,historyCount:0,pos:0,completed:0,reveal:false,marked:new Map()};
  }
  function record(s,st,e,brief,now){
   const current=st.due[e.key];
-  const original=e.originalKey&&e.originalKey!==e.key?st.due[e.originalKey]:null;
+  const moved=e.originalKey&&e.originalKey!==e.key;
+  const original=moved?st.due[e.originalKey]:null;
   const sameWord=record=>record&&normalize(record.word.name)===normalize(e.word.name);
   const previous=sameWord(current)?current:sameWord(original)?original:null;
-  const previousDue=current?{...current}:sameWord(original)?{...original}:null;
-  if(sameWord(original))delete st.due[e.originalKey];
-  const interval=StudySchedule.reviewInterval(previous?.interval,s.marked.has(e.key));
-  if(interval===0)s.dueBeforeMark.set(e.key,{previous:previousDue});
-  st.due[e.key]={word:brief(e.key,e.word),interval,at:now+(interval?interval*86400000:60000)};
+  // During catalog migration the destination can still belong to another word.
+  const key=moved&&current&&!sameWord(current)?e.originalKey:e.key;
+  if(!moved||!st.due[key]||sameWord(st.due[key])){
+   if(key!==e.originalKey&&sameWord(original))delete st.due[e.originalKey];
+   const interval=StudySchedule.reviewInterval(previous?.interval,false);
+   const normal={word:brief(key,e.word),interval,at:now+interval*86400000};
+   const id=wordId(e.key,e.word.name);
+   if(s.marked.has(id)){
+    const short={...normal,interval:0,at:now+60000};
+    st.due[key]=short;
+    s.marked.set(id,{key,short,normal});
+   }else st.due[key]=normal;
+  }
   if(s.mode==='learn'){
    st.cursor[s.book]=(st.cursor[s.book]||0)+1;
    const today=ProgressState.dateKey(new Date(now));

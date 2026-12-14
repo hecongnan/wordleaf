@@ -17,16 +17,19 @@ function clearFeedback(node){
  node.feedbackDelay=0;
  node.replaceChildren();
 }
-function scheduleFeedbackDismiss(node,delay){
+function scheduleFeedbackDismiss(node,delay,strict=false){
  clearTimeout(node.feedbackTimer);
  node.feedbackDelay=delay;
  node.feedbackTimer=setTimeout(()=>{
   if(!node.isConnected)return;
-  if(node.contains(document.activeElement)){node.feedbackTimer=0;return}
+  if(node.contains(document.activeElement)){
+   if(!strict){node.feedbackTimer=0;return}
+   $('#sheet')?.focus({preventScroll:true});
+  }
   clearFeedback(node);
  },delay);
 }
-function feedback(node,text,undoId,onUndo){
+function feedback(node,text,undoId,onUndo,undoWindow){
  if(!node)return;
  if(!node.feedbackBound){
   node.feedbackBound=true;
@@ -47,10 +50,13 @@ function feedback(node,text,undoId,onUndo){
   const undo=document.createElement('button');
   undo.type='button';undo.textContent='撤销';
   if(onUndo)undo.onclick=onUndo;
-  else{undo.dataset.undoFuzzy=undoId;undo.fuzzySnapshot=st.fuzzy;undo.dueSnapshot=st.due}
+  else{
+   undo.dataset.undoFuzzy=undoId;undo.fuzzySnapshot=st.fuzzy;undo.dueSnapshot=st.due;
+   if(undoWindow)undo.undoUntil=performance.now()+undoWindow;
+  }
   node.append(' ',undo);
  }
- scheduleFeedbackDismiss(node,(undoId||onUndo)?8000:2600);
+ scheduleFeedbackDismiss(node,undoWindow??((undoId||onUndo)?8000:2600),!!undoWindow);
 }
 const notify=(text,id)=>feedback($('#flash')||$('dialog[open] .dialog-status')||$('#toast'),text,id);
 const {cache,readBook,loadBook}=createLibrary();
@@ -376,8 +382,7 @@ function show(body){
 function fuzzyRow([id,{key,word}]){
  const resolved=lookupWord(key,word)||word;
  return resultRow(key,{...resolved,trans:resolved.trans||['展开查看释义']},
-  '<button class="outline" data-forget="'+esc(id)+'" aria-label="移除 '+esc(word.name)+'">移除</button>')
-  .replace('data-key=',()=>'data-fuzzy-id="'+esc(id)+'" data-key=');
+  '<button class="outline" data-forget="'+esc(id)+'" aria-label="移除 '+esc(word.name)+'">移除</button>',id);
 }
 function fillFuzzyGlosses(book){
  if(page!=='fuzzy')return;
@@ -519,7 +524,7 @@ function card(direction=1){
 function speakableStatus(word){
  $('#study-live').textContent=word.trans.join('；');
 }
-function flash(text,id){const n=$('#flash');if(n)feedback(n,text,id)}
+function flash(text,id){feedback($('#flash'),text,id,undefined,id?3000:undefined)}
 function updateFuzzyButton(entry){
  const button=$('[data-act=toggleFuzzy]');
  if(!button)return;
@@ -533,7 +538,7 @@ function markFuzzy(key,word){
  if(st.fuzzy[id])return;
  st.fuzzy[id]={key,word:brief(key,word)};
  if(session){
-  session.marked.add(key);
+  session.marked.set(id,null);
   updateFuzzyButton({key,word});
  }else syncResult(id);
  persist();
@@ -591,7 +596,7 @@ function removeFuzzy(id){
  const entry=st.fuzzy[id];if(!entry)return;
  const position=Object.keys(st.fuzzy).indexOf(id);
  delete st.fuzzy[id];persist();
- if(session){session.marked.delete(entry.key);updateFuzzyButton(session.entries[session.pos]);flash('已移除 '+entry.word.name);return}
+ if(session){session.marked.delete(id);updateFuzzyButton(session.entries[session.pos]);flash('已移除 '+entry.word.name);return}
  syncResult(id);
  const records=st.fuzzy;
  feedback($('#toast'),'已移除 '+entry.word.name,null,()=>{
@@ -615,16 +620,15 @@ document.addEventListener('click',async e=>{
   if(st.cursor[index]>=books[index].total)confirmRestart();else start('learn');return
  }
  if(b.hasAttribute('data-undo-fuzzy')){
+  if(b.undoUntil!==undefined&&(!b.isConnected||performance.now()>=b.undoUntil))return;
   if(b.fuzzySnapshot&&b.fuzzySnapshot!==st.fuzzy)return;
   const id=b.dataset.undoFuzzy,entry=st.fuzzy[id];
   if(!entry)return;
   if(session){
-   session.marked.delete(entry.key);
-   const dueSnap=session.dueBeforeMark?.get(entry.key);
-   if(dueSnap&&(!b.dueSnapshot||b.dueSnapshot===st.due)&&st.due[entry.key]?.interval===0){
-    if(dueSnap.previous)st.due[entry.key]=dueSnap.previous;
-    else delete st.due[entry.key];
-    session.dueBeforeMark.delete(entry.key);
+   const schedule=session.marked.get(id);
+   session.marked.delete(id);
+   if(schedule&&b.dueSnapshot===st.due&&st.due[schedule.key]===schedule.short){
+    st.due[schedule.key]=schedule.normal;
    }
   }
   delete st.fuzzy[id];persist();
@@ -745,10 +749,11 @@ const backupUI=createBackupUI({
  storage,localApp,dialog,show,notify,clearToast:()=>clearFeedback($('#toast')),loadBook,lookupWord,render,
  getProgress:()=>st,
  replaceProgress(progress){
-  const previous=st;
+  const previous=st,hadPendingSave=!!saveTimer;
   st={...progress,revision:previous.revision||0};
   if(persist(true))return true;
   st=previous;
+  if(hadPendingSave)saveTimer=setTimeout(flushProgress,1200);
   return false;
  }
 });

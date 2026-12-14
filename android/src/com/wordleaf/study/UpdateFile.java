@@ -9,6 +9,8 @@ import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 
 /** Exposes only the verified update package to the system installer. */
 public final class UpdateFile extends ContentProvider {
@@ -21,7 +23,9 @@ public final class UpdateFile extends ContentProvider {
     @Override public String getType(Uri uri) { file(uri); return "application/vnd.android.package-archive"; }
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException();
-        return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY);
+        File apk = file(uri);
+        if (!Files.isRegularFile(apk.toPath(), LinkOption.NOFOLLOW_LINKS)) throw new FileNotFoundException();
+        return ParcelFileDescriptor.open(apk, ParcelFileDescriptor.MODE_READ_ONLY);
     }
     @Override public Cursor query(Uri uri, String[] projection, String where, String[] args, String order) {
         File apk = file(uri);

@@ -2,6 +2,8 @@ package com.wordleaf.probe;
 
 import android.app.Activity;
 import android.app.Instrumentation;
+import android.content.ContentProvider;
+import android.content.ContentProviderClient;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -190,6 +192,19 @@ public final class UpgradeProbe extends Instrumentation {
         JSONObject nativeData = snapshot("WordleafLocal.readProgress()");
         require(nativeData.getJSONObject("cursor").getInt("0") == 2, "Native progress was not advanced");
         verifyDiskProgress(nativeData, 2, true);
+        Class<?> store = activity.getClassLoader().loadClass("com.wordleaf.study.ProgressStore");
+        Method valid = store.getDeclaredMethod("valid", String.class);
+        valid.setAccessible(true);
+        int limit = 32 * 1024 * 1024;
+        String prefix = "{\"selected\":0,\"goal\":20,\"cursor\":{},\"days\":{},\"due\":{},\"note\":\"";
+        String suffix = "\"}";
+        int remaining = limit - prefix.length() - suffix.length();
+        StringBuilder boundary = new StringBuilder(prefix);
+        for (int i = 0; i < remaining / 3; i++) boundary.append('词');
+        for (int i = 0; i < remaining % 3; i++) boundary.append(' ');
+        boundary.append(suffix);
+        require((boolean) valid.invoke(null, boundary.toString()) &&
+            !(boolean) valid.invoke(null, boundary.append(' ').toString()), "Progress size limit must be 32 MiB in UTF-8");
         Uri update = Uri.parse("content://com.wordleaf.study.updates/update.apk");
         try {
             activity.getContentResolver().openFileDescriptor(update, "w");
@@ -197,11 +212,19 @@ public final class UpgradeProbe extends Instrumentation {
         } catch (FileNotFoundException | SecurityException expected) {
             // Read access is restricted to the APK path and a URI grant.
         }
-        try {
-            activity.getContentResolver().getType(update.buildUpon().appendPath("other.apk").build());
-            throw new Exception("Update provider accepted wrong path");
-        } catch (IllegalArgumentException | SecurityException expected) {
-            // The provider rejected a different path.
+        try (ContentProviderClient client = activity.getContentResolver().acquireContentProviderClient(update)) {
+            require(client != null, "Update provider unavailable");
+            ContentProvider provider = client.getLocalContentProvider();
+            require(provider != null, "Update provider is not local to the target process");
+            require("application/vnd.android.package-archive".equals(provider.getType(update)),
+                "Update provider rejected the installer URI");
+            try {
+                // ContentResolver.getType can turn the provider's exception into null.
+                provider.getType(update.buildUpon().appendPath("other.apk").build());
+                throw new Exception("Update provider accepted wrong path");
+            } catch (IllegalArgumentException | SecurityException expected) {
+                // The provider rejected a different path.
+            }
         }
         Class<?> updater = activity.getClassLoader().loadClass("com.wordleaf.study.AppUpdates");
         Method newer = updater.getDeclaredMethod("newer", String.class, String.class);
