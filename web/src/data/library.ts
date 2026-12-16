@@ -22,9 +22,17 @@ async function read(index: number): Promise<Book> {
   let words: Word[]
   if (inline) words = JSON.parse(inline.textContent || '[]')
   else {
-    const response = await fetch(id + '.json')
-    if (!response.ok) throw Error('未能打开词书，请检查网络后重试。')
-    words = await response.json()
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 12000)
+    try {
+      const response = await fetch(id + '.json', { signal: controller.signal })
+      if (!response.ok) throw Error()
+      words = await response.json()
+    } catch {
+      throw Error('未能打开词书，请检查网络后重试。')
+    } finally {
+      clearTimeout(timeout)
+    }
   }
   if (!Array.isArray(words) || words.length !== total) throw Error('词书不完整，请重新下载词叶。')
   const book = { words, heads: new Map(words.map((word, i) => [normalize(word.name), i])) }
@@ -154,21 +162,23 @@ export function lemmas(query: string) {
 
 export type SearchResult = Entry & { editions?: Entry[] }
 
-export async function search(query: string, selected: number): Promise<SearchResult[]> {
+export function search(query: string, selected: number): SearchResult[] {
   const q = normalize(query)
   if (!q) return []
   const forms = lemmas(q)
   const result = new Map<string, SearchResult & { score: number }>()
   const order = [selected, ...books.map((_, i) => i).filter((i) => i !== selected)]
   const chinese = /[\u3400-\u9fff]/.test(q)
-  const data = await Promise.all(order.map(loadBook))
-  for (const [i, { words, heads }] of data.entries()) {
+  for (const index of order) {
+    const data = loaded.get(index)
+    if (!data) continue
+    const { words, heads } = data
     for (const [head, n] of heads) {
       const word = words[n]
       const found = result.get(head)
       if (found) {
         const editions = (found.editions ??= [{ word: found.word, key: found.key }])
-        editions.push({ word, key: order[i] + '-' + n })
+        editions.push({ word, key: index + '-' + n })
         continue
       }
       let score = 0
@@ -182,7 +192,7 @@ export async function search(query: string, selected: number): Promise<SearchRes
         else if (head.includes(q)) score = 3
         else continue
       }
-      result.set(head, { word, key: order[i] + '-' + n, score })
+      result.set(head, { word, key: index + '-' + n, score })
     }
   }
   return [...result.values()].sort(

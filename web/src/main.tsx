@@ -70,9 +70,17 @@ function App() {
     }
     document.addEventListener('keydown', shortcut)
     document.addEventListener('pointerdown', touchFeedback)
+    const preference = matchMedia('(prefers-reduced-motion: reduce)')
+    const refresh = () => {
+      const now = new Date()
+      theme(progress.peek().settings, now)
+      tick.value = +now
+    }
+    preference.addEventListener('change', refresh)
     return () => {
       document.removeEventListener('keydown', shortcut)
       document.removeEventListener('pointerdown', touchFeedback)
+      preference.removeEventListener('change', refresh)
     }
   }, [])
   return (

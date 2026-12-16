@@ -41,4 +41,6 @@ run_probe verify
 grep -E '^INSTRUMENTATION_RESULT: snapshot=.+' "$stage/seed.txt" > "$stage/seed-snapshot.txt"
 grep -E '^INSTRUMENTATION_RESULT: snapshot=.+' "$stage/verify.txt" > "$stage/verify-snapshot.txt"
 diff "$stage/seed-snapshot.txt" "$stage/verify-snapshot.txt"
-echo 'Upgrade preserved the snapshot and the next flashcard.'
+"${adb[@]}" shell am force-stop com.wordleaf.study
+run_probe reopen
+echo 'Upgrade and cold start preserved the snapshot and the next flashcard.'

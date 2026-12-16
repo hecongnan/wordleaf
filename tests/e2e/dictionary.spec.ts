@@ -193,3 +193,13 @@ test('网络切换导致一次断线后自动重试中文释义', async ({ page 
   await expect(page.locator('.gloss')).toHaveText('n. 一片云。')
   expect(attempts).toBe(2)
 })
+test('单本词书加载失败不影响其他结果，重试可补齐版本', async ({ page }) => {
+  await page.route('**/XDF_CET6_Luan.json', (route) => route.fulfill({ status: 503, body: '' }))
+  await page.goto('/#search')
+  await page.getByRole('searchbox').fill('previous')
+  await expect(page.getByText(/1 本词书加载失败/)).toBeVisible()
+  await expect(page.locator('.word-label').first()).toContainText('等 6 本词书')
+  await page.unroute('**/XDF_CET6_Luan.json')
+  await button(page, '重试').click()
+  await expect(page.locator('.word-label').first()).toContainText('等 7 本词书')
+})

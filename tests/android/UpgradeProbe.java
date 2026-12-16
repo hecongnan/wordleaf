@@ -10,6 +10,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebView;
@@ -262,13 +263,35 @@ public final class UpgradeProbe extends Instrumentation {
         Bundle report = new Bundle();
         try {
             boolean seed = "seed".equals(args.getString("phase"));
+            boolean reopen = "reopen".equals(args.getString("phase"));
             boolean legacy = "1.1.0".equals(args.getString("baseline"));
             Intent launch = getTargetContext().getPackageManager().getLaunchIntentForPackage("com.wordleaf.study");
             require(launch != null, "Missing launch activity");
+            long started = SystemClock.elapsedRealtime();
             Activity activity = startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> web = find(activity.getWindow().getDecorView()));
             require(web != null, "Missing WebView");
+            if (reopen) {
+                waitFor("document.querySelector('[data-act=resume]')");
+                report.putLong("startupMs", SystemClock.elapsedRealtime() - started);
+                JSONObject restored = snapshot("WordleafLocal.readProgress()");
+                verifyDiskProgress(restored, 2, true);
+                require(restored.getJSONObject("fuzzy").length() == 1 &&
+                    restored.getJSONObject("due").length() == 2, "Reopen lost a word or a review");
+                eval("document.querySelector('[data-act=resume]').click()");
+                waitFor("document.querySelector('#sheet .focus-word')?.textContent==='explosive'");
+                waitFor("document.querySelector('#sheet .definition')");
+                eval("document.querySelector('#sheet').click();window.Wordleaf.flush()");
+                waitFor("!document.querySelector('#sheet .definition') && " +
+                    "document.querySelector('#sheet .focus-word')?.textContent!=='explosive'");
+                require(snapshot("WordleafLocal.readProgress()").getJSONObject("cursor").getInt("0") == 2,
+                    "Revisiting a card changed the cursor");
+                report.putString("status", "PASS");
+                finish(Activity.RESULT_OK, report);
+                return;
+            }
             waitFor("document.querySelector('[data-act=learn]')");
+            report.putLong("startupMs", SystemClock.elapsedRealtime() - started);
             eval("document.querySelector('[data-act=learn]').click()");
             waitFor("document.querySelector('#sheet .focus-word')");
             if (seed) {
@@ -310,6 +333,16 @@ public final class UpgradeProbe extends Instrumentation {
                 eval("document.querySelector('[aria-label=上一个单词]').click()");
                 waitFor("document.querySelector('#sheet .focus-word')?.textContent==='explosive'");
                 waitFor("document.querySelector('#sheet .definition')");
+                eval("window.Wordleaf.flush()");
+                waitFor("JSON.parse(WordleafLocal.readProgress()).session?.revealed===true");
+                // Exercise a UTF-8 payload larger than a CursorWindow on the disposable device.
+                require("true".equals(eval("const old=WordleafLocal.readProgress();" +
+                    "const json=JSON.parse(old);json.extension='词'.repeat(800000);" +
+                    "return WordleafLocal.saveProgress(JSON.stringify(json))")), "Large save failed");
+                File db = getTargetContext().getDatabasePath("wordleaf.db");
+                JSONObject large = new JSONObject(readDatabase(db));
+                require(large.getString("extension").length() == 800000, "Truncated multi-chunk save");
+                eval("localStorage.removeItem('wordleaf1')");
             }
             report.putString("status", "PASS");
             finish(Activity.RESULT_OK, report);

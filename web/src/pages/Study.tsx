@@ -18,7 +18,7 @@ import { preview, ratings } from '../learning/schedule'
 import { reviewTarget } from '../learning/session'
 import { Definition, phonetic } from '../ui/Definition'
 import { useCardGestures } from '../ui/gestures'
-import { leaves, motion } from '../ui/motion'
+import { depart, leaves, motion } from '../ui/motion'
 import { Week } from './Progress'
 import {
   busy,
@@ -115,6 +115,7 @@ export function Study() {
   const position = Math.min(count, s.position - history + 1)
   const canGoBack = s.position > 0 || s.start > 0
   const sheet = useRef<HTMLElement>(null)
+  const outgoing = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLButtonElement>(null)
   const top = useRef<number | undefined>(undefined)
   const [idle, setIdle] = useState(false)
@@ -128,22 +129,33 @@ export function Study() {
   function flip(grade?: Grade, skip = false) {
     if (!entry || panel.peek() || page.peek() !== 'study') return
     if (!revealed && !skip) top.current = head.current?.getBoundingClientRect().top
+    else if (!st.settings.precise || old || grade) depart(head.current, outgoing.current, -1)
     step(grade, skip)
+  }
+  function back() {
+    if (!canGoBack || busy.peek()) return
+    depart(head.current, outgoing.current, 1)
+    void goPrevious()
   }
   const gestures = useCardGestures({
     id: id + '-' + revealed + '-' + blocked,
     flip: () => flip(),
     mark: entry && st.settings.doubleTap && s.mode !== 'fuzzy' ? () => mark(entry, item) : undefined,
     next: () => flip(undefined, true),
-    previous: goPrevious,
+    previous: back,
     read: voice,
   })
   useEffect(() => {
     if (entry && st.settings.autoSpeak && !old) voice(entry.word.name)
   }, [id])
   useEffect(() => {
-    const show = () => setIdle(false)
-    const timeout = window.setTimeout(() => setIdle(true), 3600)
+    let timeout = 0
+    const show = () => {
+      setIdle(false)
+      clearTimeout(timeout)
+      timeout = window.setTimeout(() => setIdle(true), 3600)
+    }
+    show()
     document.addEventListener('pointerdown', show)
     document.addEventListener('keydown', show)
     return () => {
@@ -169,7 +181,7 @@ export function Study() {
       host.scrollTop = 0
       const x = transition.peek() === 'back' ? -18 : 18
       if (animation !== 'off')
-        host.firstElementChild?.animate(
+        host.querySelector('.sheet-inner')?.animate(
           [
             { opacity: 0, transform: 'translateX(' + (animation === 'simple' ? 0 : x) + 'px)' },
             { opacity: 1, transform: 'none' },
@@ -190,7 +202,7 @@ export function Study() {
       )
         return
       if (key === 'escape') exitStudy()
-      else if (key === 'arrowleft') void goPrevious()
+      else if (key === 'arrowleft') back()
       else if (!entry) return
       else if (key === ' ' || key === 'enter' || key === 'arrowright') flip()
       else if (key === 'm') toggleMark(entry, item)
@@ -205,6 +217,7 @@ export function Study() {
   const labels = rating ? preview(item.key, reviewTarget(st, item).prior) : []
   return (
     <main class={'study' + (idle && !revealed ? ' idle' : '')} id="dialog" aria-label="背词">
+      <div class="outgoing-word" ref={outgoing} aria-hidden="true" />
       <header class="study-top">
         <button class="icon" aria-label="退出背词" onClick={exitStudy}>
           <X />
@@ -289,7 +302,7 @@ export function Study() {
             aria-label="上一个单词"
             title="上一个单词"
             aria-keyshortcuts="ArrowLeft"
-            onClick={goPrevious}
+            onClick={back}
           >
             <ArrowLeft />
           </button>

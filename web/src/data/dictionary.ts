@@ -8,7 +8,7 @@ const originPattern =
   /[A-Za-z]\s*的?(?:ing形式|过去|现在分词|三单|第三人称|第二人称|复数|比较级|最高级|缩写|变形|变体|所有格|宾格|反身代词)/
 const formPattern =
   /^(?:亦?作|也作|等于|亦称作|全称|简写为?|过去式|过去分词|现在分词|复数|名词|形容词|副词|动词|异体字)\s*[A-Za-z]/
-const inlineTerm = /([\u3400-\u9fff；;）)])\s*(?=[A-Za-z][A-Za-z '’-]*[：:])/g
+const inlineTerm = /([\u3400-\u9fff；;）)])\s*(?=[A-Za-z][A-Za-z '’!?.<>-]*[：:])/g
 export function definitionRows(word: Word) {
   const senses: Sense[] = [],
     related: Related[] = []
@@ -27,7 +27,7 @@ export function definitionRows(word: Word) {
         match &&
         !word.online &&
         !/^[a-z]+\.\s/i.test(match[1]) &&
-        /^[A-Za-z][A-Za-z ’'-]*$/.test(match[1]) &&
+        /^[A-Za-z][A-Za-z ’'!?.<>-]*$/.test(match[1]) &&
         hasChinese(match[2])
       ) {
         related.push({ term: match[1].trim(), text: match[2].replace(/\|/g, '、') })

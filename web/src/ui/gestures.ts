@@ -46,6 +46,9 @@ export function useCardGestures(actions: Gestures) {
   }, [])
   function down(e: PointerEvent) {
     if (e.button !== 0 || !e.isPrimary || ignored(e.target)) return
+    // Claim the pair at second contact. A slower second release must not reveal
+    // the first card while the user's finger is still on the glass.
+    if (waiting.current && last.current && near(last.current, point(e))) clearTimeout(waiting.current)
     start.current = point(e)
     suppress.current = false
     const element = (e.target as Element).closest<HTMLElement>('[data-say]')
@@ -65,6 +68,8 @@ export function useCardGestures(actions: Gestures) {
       dy = e.clientY - origin.y
     if (Math.abs(dx) > 9 || Math.abs(dy) > 9) {
       clearTimeout(holding.current)
+      clearTimeout(waiting.current)
+      waiting.current = 0
       suppress.current = true
       if (Math.abs(dy) > Math.abs(dx)) start.current = null
     }
@@ -84,7 +89,10 @@ export function useCardGestures(actions: Gestures) {
   }
   function click(e: MouseEvent) {
     if (ignored(e.target)) return
-    if (e.detail && (suppress.current || window.getSelection()?.toString())) return
+    if (e.detail && (suppress.current || window.getSelection()?.toString())) {
+      clear()
+      return
+    }
     if (!actions.mark || !e.detail) {
       clear()
       actions.flip()

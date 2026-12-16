@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { ArrowRight, Globe2, Search as Magnifier, X } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { definitionRows, hasChinese } from '../data/dictionary'
-import { search, type SearchResult } from '../data/library'
+import { loadBook, search, type SearchResult } from '../data/library'
 import { bookOf, normalize, onlineQuery, type Entry } from '../data/model'
 import { lookup } from '../platform/dictionary'
 import { panel, progress, searchQuery } from '../store'
@@ -90,36 +90,39 @@ export function Search() {
   const q = normalize(searchQuery.value)
   const selected = progress.value.selected
   const input = useRef<HTMLInputElement>(null)
-  const [results, setResults] = useState<SearchResult[]>([])
-  const [searching, setSearching] = useState(false)
-  const [error, setError] = useState(false)
+  const [term, setTerm] = useState('')
+  const [ready, setReady] = useState(0)
+  const [error, setError] = useState(0)
   const [limit, setLimit] = useState(15)
   const [retry, setRetry] = useState(0)
-  useEffect(() => {
+  useLayoutEffect(() => {
     input.current?.focus()
   }, [])
   useEffect(() => {
-    setError(false)
-    setResults([])
-    setLimit(15)
-    setSearching(!!q)
-    if (!q) return
     let active = true
-    const timer = setTimeout(async () => {
-      try {
-        const words = await search(q, selected)
-        if (active) setResults(words)
-      } catch {
-        if (active) setError(true)
-      } finally {
-        if (active) setSearching(false)
-      }
-    }, 80)
+    setReady(0)
+    setError(0)
+    books.forEach((_, i) =>
+      loadBook(i).then(
+        () => {
+          if (active) setReady((n) => n + 1)
+        },
+        () => {
+          if (active) setError((n) => n + 1)
+        },
+      ),
+    )
     return () => {
       active = false
-      clearTimeout(timer)
     }
-  }, [q, selected, retry])
+  }, [retry])
+  useLayoutEffect(() => {
+    setLimit(15)
+    const timer = setTimeout(() => setTerm(q), 22)
+    return () => clearTimeout(timer)
+  }, [q])
+  const results = useMemo(() => (term === q ? search(q, selected) : []), [term, q, selected, ready])
+  const searching = term !== q || ready + error < books.length
   const exact = results.length > 0 && normalize(results[0].word.name) === q
   return (
     <main class="content narrow">
@@ -179,13 +182,15 @@ export function Search() {
         <>
           <div class="list-caption" role="status">
             {searching
-              ? '正在查找…'
+              ? results.length
+                ? '本地结果 · ' + results.length + ' 词，查找中…'
+                : '正在查找…'
               : error
-                ? '词书加载失败'
+                ? error + ' 本词书加载失败，已找到 ' + results.length + ' 词'
                 : results.length
                   ? '本地结果 · ' + results.length + ' 词'
                   : '本地词书中没有匹配的词条'}
-            {error && (
+            {error > 0 && !searching && (
               <button class="quiet" onClick={() => setRetry((n) => n + 1)}>
                 重试
               </button>

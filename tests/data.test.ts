@@ -55,7 +55,12 @@ test('all seven books have valid, unique, named entries and renderable definitio
       )
         throw Error(word.name)
       const rows = definitionRows(word)
-      if (!rows.senses.length && !rows.related.length) throw Error('No definition for ' + word.name)
+      if (
+        !rows.senses.length ||
+        rows.senses.some((s) => !s.prefix || /[A-Za-z]{2,}.?[:：]|\|[\u4e00-\u9fff]/.test(s.body))
+      ) {
+        throw Error('Unlabelled sense or inline phrase in ' + book.id + ' / ' + word.name)
+      }
       heads.add(normalize(word.name))
     }
     expect(heads.size).toBe(book.total)
@@ -71,6 +76,12 @@ test('old inline phrases and different parts of speech are separate from the hea
   })
   expect(rows.senses.map((s) => s.prefix)).toEqual(['n.', 'vt.'])
   expect(rows.related.map((r) => r.term)).toEqual(['costume', 'costume supervisor'])
+  const legacy = definitionRows({
+    name: 'preclude',
+    trans: ['vt. 阻止preclude vt.：妨碍', 'Objection!：我反对！', 'gall<>appease：使焦躁<>平息'],
+  })
+  expect(legacy.senses).toHaveLength(1)
+  expect(legacy.related.map((r) => r.term)).toEqual(['preclude vt.', 'Objection!', 'gall<>appease'])
   const word = cards('XDF_CET6_Luan').find((w) => w.name === 'previous')!
   expect(definitionRows(word).related).toHaveLength(3)
   expect(definitionRows({ name: 'a', trans: ['n. example: 中文'] }).related).toHaveLength(0)

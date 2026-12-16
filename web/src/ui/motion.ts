@@ -97,3 +97,32 @@ export function leaves(host: HTMLElement | null, small = false) {
     ).onfinish = () => leaf.remove()
   }
 }
+// Keep only the old title for the brief fade. The new card and controls are
+// immediately interactive, even during rapid swipes.
+export function depart(head: HTMLElement | null, layer: HTMLElement | null, direction: -1 | 1) {
+  const word = head?.querySelector<HTMLElement>('.focus-word')
+  if (!layer || !word || motion() !== 'full') return
+  const rect = word.getBoundingClientRect()
+  const area = layer.getBoundingClientRect()
+  if (rect.top < area.top || rect.bottom > area.bottom) return
+  const label = document.createElement('span')
+  label.lang = 'en'
+  label.textContent = word.textContent
+  const style = getComputedStyle(word)
+  Object.assign(label.style, {
+    position: 'absolute',
+    left: rect.left - area.left + 'px',
+    top: rect.top - area.top + 'px',
+    width: rect.width + 'px',
+    font: style.font,
+    letterSpacing: style.letterSpacing,
+  })
+  layer.replaceChildren(label)
+  label.animate(
+    [
+      { opacity: 0.64, transform: 'translateX(0)' },
+      { opacity: 0, transform: 'translateX(' + direction * 22 + 'px)' },
+    ],
+    { duration: 112, easing: 'ease-out' },
+  ).onfinish = () => label.remove()
+}

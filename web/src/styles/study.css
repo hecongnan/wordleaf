@@ -443,3 +443,11 @@ details[open] > summary > svg:last-child,
     opacity: 1 !important;
   }
 }
+.outgoing-word {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  text-align: center;
+  color: var(--ink);
+}

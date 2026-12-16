@@ -177,13 +177,11 @@ test('旧书独有词条跨复习和重新加载保留释义，导入内容始�
     exportedAt: '2026-01-02T00:00:00Z',
     progress: data,
   }
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'v1.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(file)),
-    })
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'v1.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(file)),
+  })
   await button(page, '确认恢复').click()
   await button(page, '模糊单词').click()
   await expect(page.locator('.word-label b')).toHaveText(name)
