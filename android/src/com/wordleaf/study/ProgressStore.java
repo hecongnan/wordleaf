@@ -1,9 +1,6 @@
 package com.wordleaf.study;
 
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.system.ErrnoException;
-import android.system.Os;
 import android.util.AtomicFile;
 import android.util.JsonReader;
 import android.util.JsonToken;
@@ -12,11 +9,8 @@ import android.util.Log;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.OutputStreamWriter;
 import java.io.StringReader;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -29,12 +23,13 @@ final class ProgressStore {
     private static final int LIMIT = BackupExport.LIMIT;
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private static volatile String latest;
-    private static boolean legacyCleared;
+    private final LearningDatabase database;
     private final Context context;
     private final AtomicFile snapshot;
 
     ProgressStore(Context context) {
         this.context = context;
+        database = LearningDatabase.get(context);
         snapshot = new AtomicFile(new File(context.getFilesDir(), "learning.json"));
     }
 
@@ -43,6 +38,13 @@ final class ProgressStore {
         try {
             return DISK.submit(() -> {
                 if (latest != null) return latest;
+                try {
+                    String saved = database.read();
+                    if (valid(saved)) return saved;
+                } catch (RuntimeException error) {
+                    Log.w(MainActivity.TAG, "Cannot read SQLite progress", error);
+                }
+                // Preserve both 1.x storage locations during migration, including an interrupted upgrade.
                 try (FileInputStream input = snapshot.openRead()) {
                     if (input.getChannel().size() <= LIMIT) {
                         byte[] bytes = new byte[(int) input.getChannel().size()];
@@ -106,38 +108,13 @@ final class ProgressStore {
     }
 
     private boolean writeSnapshot(String value) {
-        FileOutputStream output = null;
         try {
-            output = snapshot.startWrite();
-            Writer writer = new OutputStreamWriter(output, StandardCharsets.UTF_8);
-            writer.write(value);
-            writer.flush();
-            output.getFD().sync();
-            long writtenInode = Os.fstat(output.getFD()).st_ino;
-            snapshot.finishWrite(output);
-            output = null;
-            // AtomicFile can log a commit failure without throwing.
-            try (FileInputStream input = snapshot.openRead()) {
-                if (Os.fstat(input.getFD()).st_ino != writtenInode) throw new IOException("Progress file was not replaced");
-            }
-        } catch (IOException | ErrnoException | RuntimeException e) {
-            if (output != null) snapshot.failWrite(output);
-            Log.w(MainActivity.TAG, "Cannot write progress file", e);
+            database.replace(value);
+            latest = value;
+            return true;
+        } catch (RuntimeException error) {
+            Log.w(MainActivity.TAG, "Cannot commit learning progress", error);
             return false;
-        }
-        latest = value;
-        clearLegacyPreferences();
-        return true;
-    }
-
-    private void clearLegacyPreferences() {
-        if (legacyCleared) return;
-        try {
-            SharedPreferences legacy = context.getSharedPreferences("learning", Context.MODE_PRIVATE);
-            if (legacy.contains("snapshot")) legacy.edit().remove("snapshot").apply();
-            legacyCleared = true;
-        } catch (RuntimeException e) {
-            Log.w(MainActivity.TAG, "Cannot clear legacy progress preferences", e);
         }
     }
 

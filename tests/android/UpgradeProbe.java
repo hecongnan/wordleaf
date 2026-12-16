@@ -5,6 +5,9 @@ import android.app.Instrumentation;
 import android.content.ContentProvider;
 import android.content.ContentProviderClient;
 import android.content.Intent;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteException;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -132,9 +135,24 @@ public final class UpgradeProbe extends Instrumentation {
         return true;
     }
 
+    private static String readDatabase(File file) throws IOException {
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+             Cursor rows = db.rawQuery("SELECT part,payload FROM progress ORDER BY part", null);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            int part = 0;
+            while (rows.moveToNext()) {
+                if (rows.getInt(0) != part++) throw new IOException("Missing progress chunk");
+                out.write(rows.getBlob(1));
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
     private void verifyDiskProgress(JSONObject expected, int expectedCursor, boolean requirePositiveRevision)
             throws Exception {
-        File file = new File(getTargetContext().getFilesDir(), "learning.json");
+        boolean seed = "seed".equals(args.getString("phase"));
+        File file = seed ? new File(getTargetContext().getFilesDir(), "learning.json")
+            : getTargetContext().getDatabasePath("wordleaf.db");
         boolean expectRevision = expected.has("revision") && !expected.isNull("revision");
         long expectedRevision = expectRevision ? expected.getLong("revision") : -1L;
         require(!requirePositiveRevision || expectedRevision >= 1L, "Expected positive progress revision");
@@ -143,7 +161,7 @@ public final class UpgradeProbe extends Instrumentation {
         for (int i = 0; i < 100; i++) {
             if (file.isFile() && file.length() > 0) {
                 try {
-                    String raw = readDiskFile(file);
+                    String raw = seed ? readDiskFile(file) : readDatabase(file);
                     if (!raw.trim().isEmpty()) {
                         JSONObject candidate = new JSONObject(raw);
                         JSONObject cursor = candidate.optJSONObject("cursor");
@@ -158,7 +176,7 @@ public final class UpgradeProbe extends Instrumentation {
                     } else {
                         lastProblem = "Disk progress file is blank";
                     }
-                } catch (IOException | JSONException e) {
+                } catch (IOException | JSONException | SQLiteException e) {
                     lastProblem = "Unreadable disk progress file: " + e.getMessage();
                 }
             }
@@ -279,11 +297,19 @@ public final class UpgradeProbe extends Instrumentation {
                 }
             } else {
                 verifyDiskProgress(progress, 1, false);
-                require("true".equals(eval("return JSON.parse(ProgressBackup.encode(JSON.parse(" +
-                    "localStorage.getItem('wordleaf1')),books)).progress.cursor[0]===1")), "Backup encoding failed");
-                eval("document.querySelector('#sheet').click();document.querySelector('#sheet').click()");
+                require(progress.getInt("schema") == 3, "Upgrade did not migrate the snapshot");
+                eval("document.querySelector('#sheet').click()");
+                waitFor("document.querySelector('#sheet .definition')");
+                eval("document.querySelector('#sheet').click()");
                 waitFor("JSON.parse(WordleafLocal.readProgress()).cursor?.[0]===2");
                 verifyNative(activity);
+                eval("document.body.dataset.beforeReload='yes';window.Wordleaf.flush()");
+                runOnMainSync(() -> web.reload());
+                waitFor("!document.body.dataset.beforeReload && document.querySelector('#sheet .focus-word')");
+                waitFor("JSON.parse(WordleafLocal.readProgress()).cursor?.[0]===2");
+                eval("document.querySelector('[aria-label=上一个单词]').click()");
+                waitFor("document.querySelector('#sheet .focus-word')?.textContent==='explosive'");
+                waitFor("document.querySelector('#sheet .definition')");
             }
             report.putString("status", "PASS");
             finish(Activity.RESULT_OK, report);

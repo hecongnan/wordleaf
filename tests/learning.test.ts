@@ -1,0 +1,188 @@
+import { beforeAll, expect, test } from 'vitest'
+import { Rating } from 'ts-fsrs'
+import { dateKey, emptyProgress, type Progress, type StudyItem } from '../web/src/data/model'
+import {
+  addMark,
+  advance,
+  estimatedCount,
+  nextAction,
+  previous,
+  removeMarks,
+} from '../web/src/learning/session'
+import { plan, preview, recallEstimate, schedule, setupSchedule } from '../web/src/learning/schedule'
+import { decode, encode } from '../web/src/data/backup'
+
+beforeAll(setupSchedule)
+const first = { key: '0-0', word: { name: 'cancel', trans: ['vt. 取消'] } }
+const second = { key: '0-1', word: { name: 'explosive', trans: ['adj. 爆炸的'] } }
+const now = +new Date(2026, 11, 31, 23, 59, 45)
+function fixture() {
+  const st = emptyProgress()
+  const items: StudyItem[] = [first, second].map((e) => ({ ...e, kind: 'learn' }))
+  return {
+    ...st,
+    chosen: true,
+    session: {
+      book: 0,
+      mode: 'learn' as const,
+      items,
+      position: 0,
+      start: 0,
+      completed: 0,
+      revealed: false,
+      elapsed: 0,
+    },
+  }
+}
+function finishWord(st: Progress) {
+  advance(st, undefined, now)
+  advance(st, undefined, now)
+}
+
+test('plan follows local day boundaries, including a year change', () => {
+  const due = [now + 86415000, now - 1, now + 1000, now + 15000, now + 2000].map((at) => ({
+    at,
+    interval: 1,
+    word: first.word,
+  }))
+  const p = plan(Object.fromEntries(due.map((item, i) => [i, item])), new Date(now))
+  expect(p.groups.map((g) => g.length)).toEqual([1, 2, 1, 1])
+  expect(p.next).toBe(now + 1000)
+  expect(p.tomorrow.getFullYear()).toBe(2027)
+})
+test('double tap marking and undo do not reveal or advance a fresh word', () => {
+  const st = fixture()
+  const undo = addMark(st, first, st.session.items[0])!
+  expect(st.session.revealed).toBe(false)
+  expect(st.session.position).toBe(0)
+  expect(undo()).toBe(true)
+  finishWord(st)
+  expect(st.due[first.key].interval).toBe(1)
+  expect(st.marks).toEqual({})
+})
+test('undo after advancing a new word restores the normal schedule without rolling back progress', () => {
+  const st = fixture()
+  const undo = addMark(st, first, st.session.items[0])!
+  finishWord(st)
+  expect(st.due[first.key].at).toBe(now + 60000)
+  expect(undo()).toBe(true)
+  expect(st.due[first.key].at).toBe(now + 86400000)
+  expect(st.cursor[0]).toBe(1)
+  expect(st.days['2026-12-31']).toBe(1)
+  expect(undo()).toBe(false)
+})
+test('review undo keeps the longer interval and respects replacement records', () => {
+  for (const replaced of [true, false]) {
+    const st = fixture()
+    st.session.items[0].kind = 'review'
+    st.due[first.key] = { interval: 4, word: first.word, at: now - 10 }
+    const undo = addMark(st, first, st.session.items[0])!
+    finishWord(st)
+    if (replaced) st.due[first.key] = { interval: 22, word: first.word, at: now + 20 }
+    undo()
+    expect(st.due[first.key].interval).toBe(replaced ? 22 : 8)
+    expect(st.cursor[0]).toBeUndefined()
+  }
+})
+test('a shifted review record cannot overwrite a different headword', () => {
+  const st = fixture()
+  const item = st.session.items[0]
+  item.kind = 'review'
+  item.originalKey = '0-2'
+  st.due[first.key] = { interval: 4, word: second.word, at: now }
+  st.due['0-2'] = { interval: 5, word: first.word, at: now }
+  const undo = addMark(st, first, item)!
+  finishWord(st)
+  undo()
+  expect(st.due[first.key].word.name).toBe('explosive')
+  expect(st.due['0-2'].interval).toBe(10)
+})
+test('revisiting prior groups never counts twice and a marked word gets one short interval', () => {
+  const st = fixture()
+  st.session.items.shift()
+  st.session.start = 1
+  st.cursor[0] = 1
+  addMark(st, second, st.session.items[0])
+  advance(st)
+  expect(previous(st.session, [first.word, second.word])).toBe(true)
+  expect(advance(st)).toBe('revisited')
+  finishWord(st)
+  previous(st.session)
+  expect(advance(st)).toBe('revisited')
+  expect(st.cursor[0]).toBe(2)
+  expect(st.days[dateKey(new Date(now))]).toBe(1)
+  expect(st.due[second.key].interval).toBe(0)
+  expect(schedule(st.session.items[1], st.due[second.key], now + 60000).interval).toBe(1)
+})
+test('precise ratings use FSRS, survive a backup, and have previews for every state', () => {
+  const st = fixture()
+  st.settings.precise = true
+  expect(advance(st)).toBe('revealed')
+  expect(advance(st)).toBe('rate')
+  expect(st.cursor).toEqual({})
+  advance(st, Rating.Easy, now)
+  let prior = decode(encode(st)).progress.due[first.key]
+  expect(prior.memory?.reps).toBe(1)
+  expect(prior.interval).toBeGreaterThan(1)
+  for (const rating of [Rating.Again, Rating.Hard, Rating.Good, Rating.Good, Rating.Easy] as const) {
+    expect(preview(first.key, prior, new Date(prior.at))).toHaveLength(4)
+    const next = schedule(st.session.items[0], prior, prior.at, rating)
+    expect(next.at).toBeGreaterThan(prior.at)
+    expect(next.memory?.reps).toBe(prior.memory!.reps + 1)
+    st.due[first.key] = next
+    prior = decode(encode(st)).progress.due[first.key]
+  }
+  expect(prior.memory?.lapses).toBe(1)
+})
+test('a plain flip never invents a grade', () => {
+  const st = fixture()
+  finishWord(st)
+  expect(st.due[first.key].memory).toBeUndefined()
+})
+test('batch undo restores only the removed entries and preserves mark history', () => {
+  const st = fixture()
+  addMark(st, first)
+  addMark(st, second)
+  const undo = removeMarks(st, Object.keys(st.fuzzy))
+  expect(st.fuzzy).toEqual({})
+  addMark(st, first, undefined, now)
+  undo()
+  expect(Object.keys(st.fuzzy)).toHaveLength(2)
+  expect(st.marks['0:cancel']).toBe(2)
+  expect(st.fuzzy['0:cancel'].added).toBe(now)
+})
+test('home resumes sessions, proposes achievable groups and accounts for past speed', () => {
+  const st = emptyProgress()
+  expect(nextAction(st).action).toBe('books')
+  st.chosen = true
+  expect(nextAction(st).action).toBe('learn')
+  st.days['2026-12-30'] = 20
+  expect(nextAction(st, new Date(2026, 11, 30))).toEqual({ action: 'extra', label: '再学 10 词' })
+  st.stats['2026-12-30'] = { seconds: 200, reviews: 0 }
+  expect(estimatedCount(st, 2)).toBe(12)
+  st.due[first.key] = { word: first.word, at: now, interval: 1 }
+  expect(nextAction(st, new Date(now + 1)).action).toBe('learn')
+  expect(nextAction(fixture()).action).toBe('resume')
+})
+test('a return after three days offers a smaller group without hiding a paused session', () => {
+  const st = emptyProgress()
+  st.chosen = true
+  const soon = new Date(2026, 0, 5, 12)
+  st.days['2026-01-02'] = 2
+  expect(nextAction(st, soon).count).toBe(5)
+  for (let i = 0; i < 30; i++) st.due['0-' + i] = { word: first.word, at: +soon - 1, interval: 1 }
+  expect(nextAction(st, soon)).toMatchObject({ action: 'review', count: 5 })
+  st.session = fixture().session
+  expect(nextAction(st, soon).action).toBe('resume')
+  delete st.session
+  st.stats['2026-01-04'] = { seconds: 50, reviews: 2 }
+  expect(nextAction(st, soon).label).toBe('复习 20 词')
+})
+test('only rated cards have a decay estimate', () => {
+  const item = fixture().session.items[0]
+  expect(recallEstimate(schedule(item, undefined, now), now)).toBeUndefined()
+  const due = schedule(item, undefined, now, Rating.Good)
+  expect(recallEstimate(due, now)).toBe(100)
+  expect(recallEstimate(due, now + 86400000)).toBeLessThan(100)
+  expect(recallEstimate(due, now + 5 * 86400000)).toBeLessThan(recallEstimate(due, now + 86400000)!)
+})

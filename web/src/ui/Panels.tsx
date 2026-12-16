@@ -1,0 +1,463 @@
+import { useState } from 'preact/hooks'
+import { BookmarkCheck, Check, ChevronRight, CircleHelp, DatabaseBackup, Info } from 'lucide-preact'
+import { books } from '../data/catalog'
+import { wordId, type Preferences } from '../data/model'
+import { estimatedCount } from '../learning/session'
+import { android } from '../platform/storage'
+import {
+  busy,
+  changed,
+  configure,
+  exitStudy,
+  jumpTo,
+  launch,
+  notify,
+  page,
+  panel,
+  progress,
+  voice,
+} from '../store'
+import { BookInfo } from '../pages/Books'
+import { Backup } from '../pages/Backup'
+import { Drawer, scenes } from './layout'
+import { Dialog } from './shared'
+import { WordPanel } from './Definition'
+import { EntryList } from './EntryList'
+
+function Goal() {
+  const [goal, setGoal] = useState(progress.peek().goal)
+  const valid = Number.isInteger(goal) && goal >= 1 && goal <= 200
+  return (
+    <Dialog title="每日新词目标">
+      <form
+        class="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!valid) return
+          progress.peek().goal = goal
+          changed(true)
+          panel.value = null
+          notify('每日目标已设为 ' + goal + ' 词')
+        }}
+      >
+        <div class="segments">
+          {[10, 20, 30, 50].map((n) => (
+            <button type="button" key={n} aria-pressed={goal === n} onClick={() => setGoal(n)}>
+              {n} 词
+            </button>
+          ))}
+        </div>
+        <label class="setting">
+          自定义目标
+          <input
+            type="number"
+            min={1}
+            max={200}
+            step={1}
+            inputMode="numeric"
+            value={goal || ''}
+            onInput={(e) => setGoal(e.currentTarget.valueAsNumber)}
+          />
+        </label>
+        <small>{valid ? '调整后从下一组开始生效。' : '请输入 1 至 200 的整数。'}</small>
+        <button class="primary" disabled={!valid}>
+          保存目标
+        </button>
+      </form>
+    </Dialog>
+  )
+}
+
+function Duration() {
+  const st = progress.value
+  const [book, setBook] = useState(st.selected)
+  const remaining = books[book].total - (st.cursor[book] || 0)
+  return (
+    <Dialog title="限时学习">
+      <div class="stack">
+        <label class="setting">
+          学习词书
+          <select value={book} onChange={(e) => setBook(+e.currentTarget.value)}>
+            {books.map((b, i) => (
+              <option key={i} value={i}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>按学习速度估算词数。到点会提醒你，可以继续或休息。</p>
+        {[2, 5, 10].map((n) => (
+          <button
+            key={n}
+            class="duration"
+            disabled={busy.value || !remaining}
+            onClick={() => launch({ mode: 'learn', minutes: n, book, mix: true })}
+          >
+            <b>{n} 分钟</b>
+            <span>约 {Math.min(remaining, estimatedCount(st, n))} 词</span>
+            <ChevronRight size={17} />
+          </button>
+        ))}
+        {remaining ? (
+          <button class="quiet" onClick={() => launch({ mode: 'learn', book, mix: true })}>
+            按每日计划学习
+          </button>
+        ) : (
+          <small>这本词书已经学完，请选择另一本。</small>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+function History() {
+  const s = progress.value.session!
+  const viewed = s.items.slice(0, s.completed + 1)
+  return (
+    <Dialog title="本组学习记录">
+      <div class="trail">
+        {viewed.map(({ key, word, kind }, i) => (
+          <button key={i} onClick={() => jumpTo(i)} aria-current={i === s.position ? 'step' : undefined}>
+            <b lang="en">{word.name}</b>
+            {progress.value.fuzzy[wordId(key, word.name)] && (
+              <BookmarkCheck size={16} aria-label="模糊单词" />
+            )}
+            <small>
+              {i === s.position
+                ? '当前'
+                : i === s.completed
+                  ? '待学'
+                  : kind === 'past'
+                    ? '回看'
+                    : kind === 'learn'
+                      ? '新学'
+                      : '复习'}
+            </small>
+          </button>
+        ))}
+      </div>
+      {s.position < s.completed && s.completed < s.items.length && (
+        <button class="primary wide" onClick={() => jumpTo(s.completed)}>
+          返回当前单词
+        </button>
+      )}
+    </Dialog>
+  )
+}
+
+function Settings() {
+  const st = progress.value
+  const prefs = st.settings
+  const inStudy = page.value === 'study'
+  return (
+    <Dialog title={inStudy ? '背词设置' : '数据与设置'}>
+      <div class="settings">
+        <fieldset>
+          <legend>学习方式</legend>
+          <div class="segments">
+            <button aria-pressed={!prefs.precise} onClick={() => configure({ precise: false })}>
+              轻松模式
+            </button>
+            <button aria-pressed={prefs.precise} onClick={() => configure({ precise: true })}>
+              精确模式
+            </button>
+          </div>
+          <small>
+            {prefs.precise
+              ? '查看释义后选择回忆感受，FSRS 据此安排下次复习。'
+              : '点击查看释义，再点切换单词。'}
+          </small>
+          <button
+            class="setting"
+            onClick={() => {
+              panel.value = 'goal'
+            }}
+          >
+            每日新词目标{' '}
+            <span>
+              {st.goal} 词 <ChevronRight size={16} />
+            </span>
+          </button>
+          <label class="setting">
+            双击加入模糊单词
+            <input
+              type="checkbox"
+              role="switch"
+              checked={prefs.doubleTap}
+              onChange={() => configure({ doubleTap: !prefs.doubleTap })}
+            />
+          </label>
+          <small>关闭后单击直接响应，仍可点书签标记。</small>
+          <label class="setting">
+            始终显示音标
+            <input
+              type="checkbox"
+              role="switch"
+              checked={prefs.phonetic}
+              onChange={() => configure({ phonetic: !prefs.phonetic })}
+            />
+          </label>
+          <label class="setting">
+            自动朗读单词
+            <input
+              type="checkbox"
+              role="switch"
+              checked={prefs.autoSpeak}
+              onChange={() => configure({ autoSpeak: !prefs.autoSpeak })}
+            />
+          </label>
+          <div class="setting">
+            发音偏好
+            <div class="segments">
+              {(['US', 'GB'] as const).map((accent) => (
+                <button
+                  key={accent}
+                  aria-pressed={prefs.accent === accent}
+                  onClick={() => {
+                    configure({ accent })
+                    voice('Wordleaf', accent)
+                  }}
+                >
+                  {accent === 'US' ? '美式' : '英式'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <small>优先使用本机对应的离线英语语音。</small>
+        </fieldset>
+        <fieldset>
+          <legend>外观与动效</legend>
+          <label class="setting">
+            山水场景
+            <select
+              value={prefs.scene}
+              onChange={(e) => configure({ scene: e.currentTarget.value as Preferences['scene'] })}
+            >
+              {Object.entries(scenes).map(([id, title]) => (
+                <option key={id} value={id}>
+                  {title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div class="setting">
+            动效
+            <div class="segments">
+              {(['full', 'simple', 'off'] as const).map((key, i) => (
+                <button
+                  key={key}
+                  aria-pressed={prefs.motion === key}
+                  onClick={() => configure({ motion: key })}
+                >
+                  {['完整', '简洁', '关闭'][i]}
+                </button>
+              ))}
+            </div>
+          </div>
+        </fieldset>
+        <div class="setting-links">
+          {!inStudy && (
+            <button
+              onClick={() => {
+                panel.value = 'backup'
+              }}
+            >
+              <DatabaseBackup />
+              学习记录备份
+              <ChevronRight />
+            </button>
+          )}
+          {!inStudy && Object.keys(st.saved).length > 0 && (
+            <button
+              onClick={() => {
+                panel.value = 'legacy'
+              }}
+            >
+              <BookmarkCheck />
+              历史收藏
+              <ChevronRight />
+            </button>
+          )}
+          <button
+            onClick={() => {
+              panel.value = 'help'
+            }}
+          >
+            <CircleHelp />
+            背词操作
+            <ChevronRight />
+          </button>
+          <button
+            onClick={() => {
+              panel.value = 'about'
+            }}
+          >
+            <Info />
+            关于词叶与联网说明
+            <ChevronRight />
+          </button>
+          {android && (
+            <label class="setting">
+              打开时提醒新版本
+              <input
+                type="checkbox"
+                role="switch"
+                checked={prefs.checkUpdates}
+                onChange={() => configure({ checkUpdates: !prefs.checkUpdates })}
+              />
+            </label>
+          )}
+        </div>
+        <small>
+          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || '2.0.0'}
+        </small>
+      </div>
+    </Dialog>
+  )
+}
+
+function Legacy() {
+  const st = progress.value
+  const items = Object.entries(st.saved).map(([key, word]) => ({ key, id: key, word }))
+  return (
+    <Dialog title="历史收藏">
+      <button
+        class="subtle wide"
+        onClick={() => {
+          for (const { key, word } of items) {
+            const id = wordId(key, word.name)
+            st.fuzzy[id] ??= { key, word, added: Date.now() }
+          }
+          st.saved = {}
+          changed(true)
+          panel.value = null
+          notify('已迁入模糊单词')
+        }}
+      >
+        全部迁入模糊单词
+      </button>
+      <EntryList items={items} />
+    </Dialog>
+  )
+}
+
+function Help() {
+  return (
+    <Dialog title="背词操作">
+      <dl class="help">
+        <dt>查看和切换</dt>
+        <dd>点词卡看释义，再点进入下一词。向右滑回看，向左滑前进。点顶端进度可跳回已看过的单词。</dd>
+        <dt>标记模糊词</dt>
+        <dd>双击词卡或点书签加入，3 秒内可以撤销。模糊词专项复习时使用单击和书签。</dd>
+        <dt>发音</dt>
+        <dd>长按单词或英文例句，或点击扬声器朗读。</dd>
+        <dt>键盘操作</dt>
+        <dd>空格或 → 前进，← 回看，M 标记，S 或 V 朗读，数字 1 至 4 评分，Esc 退出。</dd>
+      </dl>
+    </Dialog>
+  )
+}
+
+function About() {
+  return (
+    <Dialog title="关于词叶">
+      <div class="stack">
+        <h3>本地数据</h3>
+        <p>词书与学习记录保存在当前设备。换机前可在「学习记录备份」导出进度。</p>
+        <h3>联网说明</h3>
+        <p>
+          点击在线查词会将英文拼写发送给 Free Dictionary API，将英文释义发送给 MyMemory
+          获取机译。最近的在线词条会缓存在本机。
+        </p>
+        {android && <p>启用新版本提醒后，应用打开时会向 GitHub 查询更新。确认下载后才会获取安装包。</p>}
+        <h3>词库与许可</h3>
+        <p>
+          通用词表和考研红宝书来自 Qwerty Learner，例句来自 English Vocabulary。在线词条来自
+          Wiktionary（CC BY-SA 3.0）。
+        </p>
+        <a
+          href="https://github.com/RealKai42/qwerty-learner/tree/master/public/dicts"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Qwerty Learner
+        </a>
+        <a
+          href="https://github.com/KyleBing/english-vocabulary"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          English Vocabulary
+        </a>
+        <a href="https://github.com/hecongnan/wordleaf" target="_blank" rel="noopener noreferrer">
+          词叶源码与词表
+        </a>
+      </div>
+    </Dialog>
+  )
+}
+
+export function Panels() {
+  const open = panel.value
+  if (!open) return null
+  if (open === 'menu') return <Drawer />
+  if (open === 'settings') return <Settings />
+  if (open === 'backup') return <Backup />
+  if (open === 'history') return <History />
+  if (open === 'goal') return <Goal />
+  if (open === 'legacy') return <Legacy />
+  if (open === 'duration') return <Duration />
+  if (open === 'timeUp')
+    return (
+      <Dialog title="时间到了">
+        <div class="stack">
+          <p>本次限时学习已结束，进度已记录。</p>
+          <button
+            class="primary"
+            onClick={() => {
+              panel.value = null
+            }}
+          >
+            继续本组
+          </button>
+          <button class="secondary" onClick={exitStudy}>
+            休息一下
+          </button>
+        </div>
+      </Dialog>
+    )
+  if (open === 'help') return <Help />
+  if (open === 'about') return <About />
+  if ('word' in open) return <WordPanel entry={open.word} update={open.update} />
+  if ('book' in open) return <BookInfo id={open.book} />
+  const restart = 'restart' in open
+  return (
+    <Dialog title={restart ? '从头学习这本书？' : '开始新的一组？'}>
+      <div class="stack">
+        <p>
+          {restart
+            ? '将重置「' + books[open.restart].name + '」的学习位置，保留词汇记录和复习计划。'
+            : '当前组还有未完成的单词。开始新一组后，已学进度会保留，当前组的回看记录将被替换。'}
+        </p>
+        <button
+          class="primary"
+          disabled={busy.value}
+          onClick={() =>
+            launch(restart ? { mode: 'learn', book: open.restart, restart: true } : open.replace, true)
+          }
+        >
+          <Check size={18} />
+          确认开始
+        </button>
+        <button
+          class="secondary"
+          onClick={() => {
+            panel.value = null
+          }}
+        >
+          取消
+        </button>
+      </div>
+    </Dialog>
+  )
+}

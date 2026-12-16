@@ -10,6 +10,6 @@ trim_trailing_whitespace = true
 indent_style = space
 indent_size = 4
 
-[*.{js,cjs,html,css,yml}]
+[*.{js,ts,tsx,html,css,yml}]
 indent_style = space
 indent_size = 2

@@ -1,6 +1,7 @@
 package com.wordleaf.study;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -48,15 +49,15 @@ public final class MainActivity extends Activity {
     static final int WRITE_BACKUP = 205;
     private static final int PAPER = Color.rgb(248, 249, 245);
     private static final Set<String> ASSETS = new HashSet<>(Arrays.asList(
-        "InkMist.webp",
-        "index.html", "services.js", "scenery.js", "dashboard.js", "app.js", "backup.js", "catalog.js", "catalog-migration.js", "dictionary.js", "state.js", "study.js", "views.js", "backup-ui.js", "style.css", "CET4_T.json", "CET6_T.json",
+        "InkMist.webp", "day.webp", "night.webp", "dawn.webp", "dusk.webp", "covers.webp",
+        "index.html", "app.js", "style.css", "licenses.txt", "CET4_T.json", "CET6_T.json",
         "Level4luan_2_T.json", "Level8luan_2_T.json", "KaoYan_3_T.json",
         "XDF_CET6_Luan.json", "HongBao_2026.json", "examples-LICENSE.txt"));
     private static final Pattern DICTIONARY = Pattern.compile("/api/v2/entries/en/[a-z][a-z '\u2019-]{0,79}");
     private static final Map<String, String> SECURITY_HEADERS;
     static {
         Map<String, String> headers = new HashMap<>();
-        headers.put("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://api.dictionaryapi.dev https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+        headers.put("Content-Security-Policy", "default-src 'self'; connect-src 'self' https://api.dictionaryapi.dev https://api.mymemory.translated.net; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
         headers.put("X-Content-Type-Options", "nosniff");
         headers.put("Referrer-Policy", "no-referrer");
         SECURITY_HEADERS = Collections.unmodifiableMap(headers);
@@ -70,6 +71,8 @@ public final class MainActivity extends Activity {
     private OnBackInvokedCallback backCallback;
     private TextToSpeech speech;
     private volatile boolean speechReady;
+    private Voice usVoice;
+    private Voice ukVoice;
     private String insetScript = "";
 
     private static final class LocalApp {
@@ -86,6 +89,11 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public String readProgress() { return progress.read(); }
         @JavascriptInterface public boolean saveProgress(String value) { return progress.save(value); }
         @JavascriptInterface public String versionName() { return version; }
+        @JavascriptInterface public boolean lowMemory() {
+            MainActivity activity = owner.get();
+            ActivityManager manager = activity == null ? null : activity.getSystemService(ActivityManager.class);
+            return manager != null && manager.isLowRamDevice();
+        }
 
         @JavascriptInterface public void checkUpdate() {
             MainActivity activity = owner.get();
@@ -94,11 +102,40 @@ public final class MainActivity extends Activity {
             });
         }
 
-        @JavascriptInterface public boolean speak(String word) {
+        @JavascriptInterface public void autoUpdate() {
             MainActivity activity = owner.get();
-            if (activity == null || !activity.speechReady || word == null || word.length() > 256) return false;
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (!activity.isFinishing() && !activity.isDestroyed()) activity.updates.check(true);
+            });
+        }
+
+        @JavascriptInterface public void setNight(boolean dark) {
+            MainActivity activity = owner.get();
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (!activity.isDestroyed()) activity.barAppearance(dark);
+            });
+        }
+
+        @JavascriptInterface public void stopSpeaking() {
+            MainActivity activity = owner.get();
+            if (activity != null) activity.runOnUiThread(() -> {
+                if (activity.speech != null) activity.speech.stop();
+            });
+        }
+
+        @JavascriptInterface public boolean speak(String word) { return speakEnglish(word, "US"); }
+
+        @JavascriptInterface public boolean speakEnglish(String word, String accent) {
+            MainActivity activity = owner.get();
+            if (activity == null || !activity.speechReady || word == null ||
+                    word.length() > TextToSpeech.getMaxSpeechInputLength()) return false;
             activity.runOnUiThread(() -> {
-                if (activity.speech != null) activity.speech.speak(word, TextToSpeech.QUEUE_FLUSH, null, "wordleaf");
+                if (activity.speech == null) return;
+                Voice voice = "GB".equals(accent) ? activity.ukVoice : activity.usVoice;
+                if (voice != null) activity.speech.setVoice(voice);
+                if (activity.speech.speak(word, TextToSpeech.QUEUE_FLUSH, null, "wordleaf") == TextToSpeech.ERROR) {
+                    Toast.makeText(activity, "朗读失败，请检查英语语音包。", Toast.LENGTH_SHORT).show();
+                }
             });
             return true;
         }
@@ -138,7 +175,8 @@ public final class MainActivity extends Activity {
         try {
             Set<Voice> voices = speech.getVoices();
             if (voices != null) {
-                Voice voice = voices.stream()
+                Set<Voice> local = new HashSet<>();
+                voices.stream()
                     .filter(candidate -> {
                         if (candidate == null || candidate.isNetworkConnectionRequired()) return false;
                         Locale locale = candidate.getLocale();
@@ -146,49 +184,47 @@ public final class MainActivity extends Activity {
                         Set<String> features = candidate.getFeatures();
                         return features == null || !features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED);
                     })
-                    .min((a, b) -> Boolean.compare(!Locale.US.equals(a.getLocale()), !Locale.US.equals(b.getLocale())))
-                    .orElse(null);
-                ready = voice != null && speech.setVoice(voice) == TextToSpeech.SUCCESS;
+                    .forEach(local::add);
+                usVoice = pickVoice(local, Locale.US);
+                ukVoice = pickVoice(local, Locale.UK);
+                ready = usVoice != null && speech.setVoice(usVoice) == TextToSpeech.SUCCESS;
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "Cannot inspect TTS voices", e);
         }
-        if (!ready) {
-            try {
-                int lang = speech.setLanguage(Locale.US);
-                if (!languageAvailable(lang)) lang = speech.setLanguage(Locale.UK);
-                ready = languageAvailable(lang);
-            } catch (RuntimeException e) {
-                Log.w(TAG, "Cannot select fallback TTS language", e);
-            }
-        }
         speechReady = ready;
     }
 
-    private static boolean languageAvailable(int result) {
-        return result >= TextToSpeech.LANG_AVAILABLE &&
-            result != TextToSpeech.LANG_MISSING_DATA &&
-            result != TextToSpeech.LANG_NOT_SUPPORTED;
+    private static Voice pickVoice(Set<Voice> voices, Locale preferred) {
+        return voices.stream().min((a, b) -> {
+            int byLocale = Boolean.compare(!preferred.equals(a.getLocale()), !preferred.equals(b.getLocale()));
+            return byLocale == 0 ? Integer.compare(b.getQuality(), a.getQuality()) : byLocale;
+        }).orElse(null);
     }
 
     @SuppressWarnings("deprecation") // Android 26–29 use the system UI flags.
-    private void configureWindow() {
+    private void barAppearance(boolean dark) {
+        int color = dark ? Color.rgb(10,34,35) : PAPER;
         if (Build.VERSION.SDK_INT < 35) {
-            getWindow().setStatusBarColor(PAPER);
-            if (Build.VERSION.SDK_INT >= 27) getWindow().setNavigationBarColor(PAPER);
+            getWindow().setStatusBarColor(color);
+            if (Build.VERSION.SDK_INT >= 27) getWindow().setNavigationBarColor(color);
         }
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
                 int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
                     WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(light, light);
+                controller.setSystemBarsAppearance(dark ? 0 : light, light);
             }
         } else {
             int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= 27) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            getWindow().getDecorView().setSystemUiVisibility(flags);
+            getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : flags);
         }
+    }
+
+    private void configureWindow() {
+        barAppearance(false);
         if (Build.VERSION.SDK_INT >= 35) {
             browser.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());

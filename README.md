@@ -1,35 +1,72 @@
-# 词叶 Wordleaf
+# 词叶 Wordleaf 2.0
 
-一款本地优先的英语背词应用，提供四级、六级、考研、专四、专八、新东方六级乱序版和 2026 考研红宝书。点击词卡查看释义，再点进入下一词。背词工具栏可查看进度、退出、朗读或标记模糊词。使用左右方向键回看和前进，按 M 加入或移出模糊词，按 S 或 V 朗读。标为模糊的词短间隔复习一次，此后通过复习会延长间隔。
+词叶是一款本地优先的英语背词应用。在手机或电脑上打开即可学习，无需注册或搭建服务器。七本离线词书共含 32,067 条词目，同一单词在不同词书中分别计数。
 
-## 下载与更新
+## 下载与升级
 
-从 [GitHub Releases](https://github.com/hecongnan/wordleaf/releases/latest) 下载。Android 8.0 及以上设备使用 APK，建议使用已更新的 Android System WebView。桌面端下载独立 HTML 文件，使用现代浏览器直接打开。请仅打开从可信来源获取的桌面文件，并将其放在独立目录中。
+从 [GitHub Releases](https://github.com/hecongnan/wordleaf/releases/latest) 下载最新版。
 
-Android 版可在「数据与设置」查看版本号并手动「检查更新」。确认下载后，按系统提示允许词叶安装新版，系统会执行覆盖安装。使用早于 v1.1.0 的旧版时，先在同一设备、同一用户下覆盖安装一次 v1.1.0，无需卸载。
+- **Android** 适用于 Android 8.0 及以上，请保持 Android System WebView 为最新可用版本。已安装旧版时，先在「数据与设置 → 学习记录备份」导出备份，再用同包名、同签名 APK 覆盖安装。请勿先卸载。2.0 启动时可以提醒新版本，只有确认下载后才获取安装包，安装由系统确认。
+- **桌面版** 下载 `Wordleaf-Desktop.html`，使用现代浏览器直接打开。页面、字体和七本词书都包含在文件内。请只打开可信来源的文件，放在独立目录中。更换浏览器、配置文件或文件路径前先导出学习记录。
 
-## 学习数据与联网
+## 从一组单词开始
 
-词书、页面和图形随应用打包。Web 和桌面端使用当前浏览器的本地存储。Android 版保留 WebView 存储，并在应用私有目录保存一份进度副本，可在启动时从有效副本恢复。系统云备份和设备间数据传输已关闭。更换设备、文件路径或浏览器之前，可通过备份文件转移记录。
+首次选择词书后直接进入学习。首页优先继续未完成的一组，也可长按主按钮或选择「限时学习」，按近期学习速度安排 2、5 或 10 分钟的小组。离开词卡或切到后台时暂停计时。
 
-本地搜索、背词、展开词条均可离线使用。点击「在线查词」时，英文拼写会发送给 Free Dictionary API（dictionaryapi.dev）。点击「翻译释义」时，所选英文释义会发送给 MyMemory。Android 点击「检查更新」后会访问 GitHub，确认下载时会从 GitHub 获取安装包。点击外链会打开对应网站。「数据与设置」和搜索结果中的「联网说明」均可查看这些触发条件。[Free Dictionary API](https://dictionaryapi.dev/) · [MyMemory](https://mymemory.translated.net/) · [GitHub Releases](https://github.com/hecongnan/wordleaf/releases/latest)
+| 操作 | 触摸与鼠标 | 键盘 |
+| --- | --- | --- |
+| 揭晓与切词 | 点词卡，或点底部按钮 | 空格、回车、→ |
+| 回看 | 右滑、上一词按钮，或点顶部进度 | ← |
+| 标记模糊词 | 双击加入，书签按钮可切换 | M |
+| 朗读 | 长按单词或例句，或点扬声器 | S 或 V 朗读单词 |
+| 精确模式评分 | 揭晓后选「忘记了」「困难」「记得」「简单」 | 1 至 4 |
+| 查词 | 首页放大镜 | Ctrl / ⌘ + K |
+| 返回 | 退出按钮或系统返回 | Esc |
 
-## 备份与迁移
+- **轻松模式** 按学习记录安排复习，普通翻页不会生成记忆评分。新标记的模糊词在完成当前词后安排一次短间隔复习。关闭双击后单击直接生效。
+- **精确模式** 使用 [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) 的 FSRS-6 模型，根据自评调整间隔。词条中可查看预计回忆率。回看不重复记录学习次数。
+- **模糊单词** 支持专项复习、按词书筛选、左滑移出、批量管理和撤销。专项复习使用单击和书签。是否移出由用户决定。
+- **搜索单词** 支持英语词形和中文释义匹配。不同词书的解释可在词条中切换。词性和释义分行，词组与衍生词单独显示。
 
-在「数据与设置 → 学习记录备份」中可导出 JSON、预览选中的备份并确认导入。备份上限为 32 MB，实际可写入容量取决于浏览器和设备。导入会替换当前设备的记录。若空间允许，应用会保留导入前的记录供 24 小时内恢复一次。空间不足时，可以确认直接覆盖。请把导出的备份存到应用目录之外。
+## 数据与隐私
 
-Web、桌面和 Android 使用同一种备份格式，支持读取 v1 JSON。已有历史收藏的用户可以查看列表，也可以一次性迁入模糊单词。旧进度的词书游标会随合并后的词表调整，复习和模糊词会用词头核对对应的词条。
+Web 和桌面版使用当前浏览器的 IndexedDB，Android 使用应用私有 SQLite 数据库。另保留可用的 `wordleaf1` 本地副本。应用首次读到 1.x 进度时尝试保留迁移快照，读取词书位置、每日学习量、复习计划、模糊词和历史收藏。历史收藏可以在设置中迁入模糊单词。Android 系统云备份和设备间传输已关闭。
 
-## 本地构建与验证
+不同设备之间不会自动同步。通过「数据与设置 → 学习记录备份」导出 JSON，在目标设备先预览再确认。支持读取 v1、v2 和 v3 备份，文件上限 32 MiB。恢复会替换当前记录，24 小时内可撤销最近一次导入。若无法创建撤销记录，导入会终止。备份包含学习记录，请保存在可信位置。
 
-- 桌面单文件需要 Python 3。执行 `python3 scripts/build-desktop.py`，打开 `build/Wordleaf-Desktop.html`。开发时可运行 `python3 -m http.server 8000 --directory web`。
-- Android 构建需要 Linux、JDK 17 或 21、Python 3、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 后运行 `bash scripts/build-apk.sh`。安装前用 Android SDK 的 `apksigner sign` 与自己的密钥签名。更新已安装的版本须使用相同应用 ID 和兼容的签名证书。
-- Web 单元测试使用 `node tests/web.test.cjs`，词表规范化检查使用 `python3 scripts/normalize-definitions.py --check`。
-- CI 使用 v1.1.0 和 v1.3.2 的发布 APK，以临时密钥签署后在一次性模拟器中验证覆盖安装、进度迁移、备份和 Android 桥接边界。
+本地背词、查词和查看统计可离线使用。朗读依赖系统安装的离线英文语音。点击「在线查词」会向 [Free Dictionary API](https://dictionaryapi.dev/) 发送单词，向 [MyMemory](https://mymemory.translated.net/) 发送英文释义获取机译。最近 300 个在线词条可在本机缓存。翻译失败时可查看英文原义并重试。Android 可在设置中关闭向 GitHub 查询版本更新的选项。
 
-## 词表来源
+## 开发与验证
 
-- 通用考试词库及 2026 考研红宝书。[Qwerty Learner](https://github.com/RealKai42/qwerty-learner/tree/master/public/dicts)
-- 双语例句。[English Vocabulary](https://github.com/KyleBing/english-vocabulary) · [例句许可](web/examples-LICENSE.txt)
-- 新东方六级乱序版。[项目收录词表](web/XDF_CET6_Luan.json)
-- 在线英文词条来自 Wiktionary。[Wiktionary](https://en.wiktionary.org/) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+需要 Node.js 24、npm 和 Python 3.10 以上版本。
+
+```sh
+npm ci --ignore-scripts
+npm run dev
+```
+
+`web/src/data` 定义词书、词条与备份格式，`learning` 管理会话及调度，`platform` 封装存储、发音和在线查询。Preact 页面、共享组件与样式分列在 `pages`、`ui` 和 `styles`。导航与学习状态由 `store.ts` 协调。Android 使用原生 Java WebView 容器。
+
+```sh
+npm run check
+npm test
+python3 scripts/normalize-definitions.py --check
+npm run build
+python3 scripts/build-desktop.py
+npx playwright install chromium
+npm run e2e
+```
+
+静态站点生成到 `build/web`，桌面单文件位于 `build/Wordleaf-Desktop.html`。已有 Chrome 时可以跳过安装浏览器，设置环境变量 `WORDLEAF_CHROME` 为其可执行文件路径。端到端测试同时依赖静态站点和桌面文件。
+
+Android 构建还需要 Linux、JDK 17 或 21、Android SDK Platform 35 和 Build Tools 35.0.0。设置 `ANDROID_HOME` 后运行 `bash scripts/build-apk.sh`，使用自己的密钥通过 `apksigner` 签署 `build/wordleaf-unsigned.apk`。自行签署的应用无法覆盖使用其他证书签署的版本。
+
+CI 在一次性 Android 模拟器上对 v1.1.0、v1.3.2 和 v1.3.5 运行覆盖安装测试。旧版与候选版使用相同的临时签名，在旧版学习后检查新版的 SQLite 记录、回看、复习和学习进度。正式签名不进入 CI。
+
+## 词表与许可
+
+- 通用考试词库及 2026 考研红宝书来自 [Qwerty Learner](https://github.com/RealKai42/qwerty-learner/tree/master/public/dicts)。
+- 双语例句来自 [English Vocabulary](https://github.com/KyleBing/english-vocabulary)，详见[例句许可](web/examples-LICENSE.txt)。
+- [新东方六级乱序版项目词表](web/XDF_CET6_Luan.json)。
+- 在线英文词条来自 [Wiktionary](https://en.wiktionary.org/)，采用 [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)。
+- 随包代码和字体许可见构建后的 `licenses.txt`，桌面单文件已内嵌许可。

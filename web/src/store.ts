@@ -1,0 +1,369 @@
+import { batch, signal } from '@preact/signals'
+import type { Grade } from 'ts-fsrs'
+import { books } from './data/catalog'
+import {
+  emptyProgress,
+  type Progress,
+  type Preferences,
+  type Entry,
+  type StudyItem,
+  wordId,
+} from './data/model'
+import { loadBook } from './data/library'
+import { ProgressStore, android } from './platform/storage'
+import { speak, stopSpeaking } from './platform/audio'
+import {
+  addMark,
+  advance,
+  dayStats,
+  previous,
+  pruneFuzzySession,
+  removeMarks,
+  resume,
+  startSession,
+  type StartOptions,
+} from './learning/session'
+import { setupSchedule } from './learning/schedule'
+
+export const pages = {
+  home: '今日学习',
+  review: '复习计划',
+  books: '词书架',
+  fuzzy: '模糊单词',
+  stats: '学习统计',
+  search: '搜索单词',
+  study: '背词',
+}
+export type Page = keyof typeof pages
+export type Panel =
+  | 'menu'
+  | 'settings'
+  | 'backup'
+  | 'about'
+  | 'goal'
+  | 'duration'
+  | 'history'
+  | 'help'
+  | 'legacy'
+  | 'timeUp'
+  | { book: number }
+  | { word: Entry; update?: (result: Entry) => void }
+  | { restart: number }
+  | { replace: StartOptions }
+
+const readPage = (): Page => {
+  const name = location.hash.slice(1)
+  if (name === 'saved') return 'fuzzy'
+  return Object.prototype.hasOwnProperty.call(pages, name) ? (name as Page) : 'home'
+}
+export const page = signal<Page>('home')
+export const panel = signal<Panel | null>(null)
+export const progress = signal(emptyProgress())
+export const busy = signal(false)
+export const storage = new ProgressStore()
+export const storageWarning = signal('')
+export const tick = signal(Date.now())
+export const searchQuery = signal('')
+export const transition = signal<'forward' | 'back' | 'reveal' | 'enter'>('enter')
+type Notice = { message: string; undo?: () => boolean; expires: number }
+export const notice = signal<Notice | null>(null)
+
+let timer = 0
+export function notify(message: string, undo?: () => boolean, ms = undo ? 6000 : 3200) {
+  clearTimeout(timer)
+  notice.value = { message, undo, expires: performance.now() + ms }
+  timer = window.setTimeout(() => {
+    notice.value = null
+  }, ms)
+}
+export function undoNotice() {
+  const msg = notice.peek()
+  if (msg?.undo && performance.now() < msg.expires && msg.undo()) {
+    changed()
+    notify('已撤销')
+  }
+}
+export function report(error: unknown) {
+  notify(error instanceof Error ? error.message : '操作失败，请重试。')
+}
+export function voice(text: string, accent = progress.peek().settings.accent) {
+  speak(text, accent, notify).catch(() => notify('发音暂时不可用。'))
+}
+
+let saveTimer = 0
+function save() {
+  clearTimeout(saveTimer)
+  saveTimer = 0
+  const st = progress.peek()
+  try {
+    storage
+      .save(st)
+      .then(() => {
+        storageWarning.value = ''
+      })
+      .catch((e) => {
+        storageWarning.value = e.message
+      })
+  } catch (error) {
+    storageWarning.value = String(error)
+  }
+}
+export function changed(immediate = false) {
+  const st = progress.peek()
+  st.revision++
+  progress.value = { ...st }
+  if (immediate) save()
+  else if (!saveTimer) saveTimer = window.setTimeout(save, 300)
+}
+export function configure(settings: Partial<Preferences>) {
+  Object.assign(progress.peek().settings, settings)
+  changed(true)
+}
+export async function importProgress(next: Progress, undo = false) {
+  if (busy.peek()) return
+  busy.value = true
+  try {
+    clearTimeout(saveTimer)
+    saveTimer = 0
+    await storage.replace(progress.peek(), next, undo)
+    progress.value = next
+    storageWarning.value = ''
+    notice.value = null
+    searchQuery.value = ''
+    navigate('home', true)
+    notify('学习记录已恢复')
+  } catch (error) {
+    save()
+    throw error
+  } finally {
+    busy.value = false
+  }
+}
+
+let activeSince = 0
+export const secondsLeft = signal(0)
+export function studyClock() {
+  const s = progress.peek().session
+  if (!s || page.peek() !== 'study' || s.completed === s.items.length) return
+  if (panel.peek() || document.hidden) {
+    activeSince = 0
+    return
+  }
+  if (!activeSince) activeSince = Date.now()
+  if (trackTime() && s.elapsed % 15 === 0) changed()
+  if (!s.targetMinutes) return
+  secondsLeft.value = Math.max(0, s.targetMinutes * 60 - s.elapsed)
+  if (!secondsLeft.value) {
+    delete s.targetMinutes
+    activeSince = 0
+    changed(true)
+    panel.value = 'timeUp'
+  }
+}
+function trackTime() {
+  const st = progress.peek()
+  const session = st.session
+  const now = Date.now()
+  if (activeSince && session && page.peek() === 'study' && session.completed < session.items.length) {
+    const seconds = Math.max(0, Math.min(90, Math.floor((now - activeSince) / 1000)))
+    if (seconds) {
+      session.elapsed += seconds
+      dayStats(st, now).seconds += seconds
+      activeSince = now - ((now - activeSince) % 1000)
+      return true
+    }
+  }
+  return false
+}
+function flush() {
+  if (trackTime()) changed()
+  const st = progress.peek()
+  try {
+    storage.flush(st)
+  } catch (error) {
+    storageWarning.value = String(error)
+  }
+}
+function showPage(target: Page) {
+  if (page.peek() === 'study' && target !== 'study') {
+    if (trackTime()) changed()
+    const st = progress.peek()
+    const before = st.session
+    pruneFuzzySession(st)
+    if (before !== st.session) changed()
+    activeSince = 0
+    save()
+  }
+  batch(() => {
+    stopSpeaking()
+    page.value = target
+    panel.value = null
+    notice.value = null
+    tick.value = Date.now()
+  })
+  document.title = '词叶 · ' + pages[target]
+  window.scrollTo(0, 0)
+}
+export function navigate(target: Page, replace = false) {
+  const current = page.peek()
+  const method = replace || target === current ? 'replaceState' : 'pushState'
+  history[method]({ from: current }, '', '#' + target)
+  showPage(target)
+}
+export function exitStudy() {
+  const from = history.state?.from
+  if (from && from !== 'study') history.back()
+  else navigate('home', true)
+}
+function back() {
+  if (panel.peek()) {
+    panel.value = null
+    return true
+  }
+  if (page.peek() === 'study') {
+    exitStudy()
+    return true
+  }
+  if (page.peek() !== 'home') {
+    if (history.state?.from) history.back()
+    else navigate('home', true)
+    return true
+  }
+  return false
+}
+
+export async function launch(options?: StartOptions, confirmed = false) {
+  if (busy.peek()) return
+  const st = progress.peek()
+  const active = st.session
+  if (active && active.completed < active.items.length && options && !confirmed) {
+    const same = active.mode === options.mode && active.book === (options.book ?? st.selected)
+    if (same && !options.minutes && !options.ids && !options.restart && !options.count)
+      options = undefined
+    else {
+      panel.value = { replace: options }
+      return
+    }
+  }
+  busy.value = true
+  try {
+    if (options) {
+      const session = await startSession(st, options)
+      if (options.mode === 'learn') {
+        st.selected = session.book
+        st.chosen = true
+        if (options.restart) st.cursor[session.book] = 0
+      }
+      st.session = session
+    } else if (active) await resume(active)
+    else return
+    activeSince = Date.now()
+    transition.value = 'enter'
+    changed()
+    navigate('study', page.peek() === 'study')
+  } catch (error) {
+    report(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+export function chooseBook(book: number) {
+  const st = progress.peek()
+  if ((st.cursor[book] || 0) >= books[book].total) panel.value = { restart: book }
+  else void launch({ mode: 'learn', book })
+}
+export function step(grade?: Grade, skip = false) {
+  const st = progress.peek()
+  if (!st.session || busy.peek()) return
+  trackTime()
+  if (skip) st.session.revealed = true
+  const action = advance(st, grade)
+  if (action === 'rate') {
+    notify('请选择这次的回忆感受')
+    if (skip) changed()
+    return
+  }
+  if (action === 'end') return
+  if (action !== 'revealed') stopSpeaking()
+  transition.value = action === 'revealed' ? 'reveal' : 'forward'
+  changed(st.session.position === st.session.items.length)
+}
+export async function goPrevious() {
+  const s = progress.peek().session
+  if (!s || busy.peek()) return
+  trackTime()
+  const words = !s.position && s.start ? (await loadBook(s.book)).words : undefined
+  if (s !== progress.peek().session || !previous(s, words)) return
+  stopSpeaking()
+  transition.value = 'back'
+  changed()
+}
+export function jumpTo(index: number) {
+  const s = progress.peek().session
+  if (!s || index < 0 || index > s.completed || index >= s.items.length) return
+  trackTime()
+  transition.value = index < s.position ? 'back' : 'forward'
+  s.position = index
+  s.revealed = index < s.completed
+  panel.value = null
+  changed()
+}
+export function mark(entry: Entry, item?: StudyItem) {
+  const st = progress.peek()
+  const undo = addMark(st, entry, item)
+  if (!undo) {
+    notify('已在模糊单词中')
+    return
+  }
+  changed()
+  notify('已加入模糊单词', undo, item ? 3000 : 6000)
+}
+export function remove(ids: string[]) {
+  const undo = removeMarks(progress.peek(), ids, page.peek() === 'study')
+  changed()
+  notify(ids.length === 1 ? '已移出模糊单词' : '已移出 ' + ids.length + ' 个单词', () =>
+    undo(progress.peek()),
+  )
+}
+export function toggleMark(entry: Entry, item: StudyItem) {
+  const id = wordId(entry.key, entry.word.name)
+  if (progress.peek().fuzzy[id]) remove([id])
+  else mark(entry, item)
+}
+
+export async function initialize() {
+  const [st] = await Promise.all([storage.load(), setupSchedule()])
+  progress.value = st
+  storageWarning.value = storage.warning
+  window.Wordleaf = Object.freeze({ back, flush })
+  window.addEventListener('pagehide', flush)
+  window.addEventListener('hashchange', () => {
+    const destination = readPage()
+    if (destination === 'study' && progress.peek().session && page.peek() !== 'study') void launch()
+    else if (destination === 'study') navigate('home', true)
+    else showPage(destination)
+  })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      flush()
+      activeSince = 0
+      stopSpeaking()
+    } else {
+      tick.value = Date.now()
+      if (page.peek() === 'study') activeSince = Date.now()
+    }
+  })
+  if (readPage() === 'study' && st.session) {
+    try {
+      await resume(st.session)
+      activeSince = Date.now()
+      showPage('study')
+    } catch (e) {
+      navigate('home', true)
+      report(e)
+    }
+  } else if (readPage() === 'study') navigate('home', true)
+  else showPage(readPage())
+  if (android && st.settings.checkUpdates) android.autoUpdate?.()
+}

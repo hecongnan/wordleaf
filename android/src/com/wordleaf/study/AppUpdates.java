@@ -124,6 +124,10 @@ final class AppUpdates {
 
     private interface Work { Runnable run() throws Exception; }
     private void background(Work work, Runnable done, AtomicBoolean cancelled) {
+        background(work, done, cancelled, false);
+    }
+
+    private void background(Work work, Runnable done, AtomicBoolean cancelled, boolean silent) {
         if (destroyed) return;
         if (busy) { message("正在处理更新，请稍候。"); return; }
         busy = true;
@@ -133,7 +137,7 @@ final class AppUpdates {
             try { result = work.run(); }
             catch (Exception e) {
                 if (!cancelled.get() && !destroyed) Log.w(MainActivity.TAG, "Update operation failed", e);
-                result = () -> message("更新未完成，请检查网络或重新检查更新。");
+                result = () -> { if (!silent) message("更新未完成，请检查网络或重新检查更新。"); };
             }
             Runnable completion = result;
             activity.runOnUiThread(() -> {
@@ -215,10 +219,12 @@ final class AppUpdates {
         return a.group(4) == null && b.group(4) != null;
     }
 
-    void check() {
+    void check() { check(false); }
+
+    void check(boolean silent) {
         if (destroyed) return;
-        if (busy) { message("正在处理更新，请稍候。"); return; }
-        message("正在检查更新…");
+        if (busy) { if (!silent) message("正在处理更新，请稍候。"); return; }
+        if (!silent) message("正在检查更新…");
         AtomicBoolean cancelled = new AtomicBoolean();
         background(() -> {
             HttpsURLConnection connection = connect(API, cancelled);
@@ -234,7 +240,9 @@ final class AppUpdates {
             if (!tag.startsWith("v") || !VERSION.matcher(tag.substring(1)).matches()) throw new IOException("Invalid release tag");
             String version = tag.substring(1);
             String current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
-            if (release.optBoolean("prerelease") || !newer(version, current)) return () -> message("当前已是最新版本。");
+            if (release.optBoolean("prerelease") || !newer(version, current)) {
+                return () -> { if (!silent) message("当前已是最新版本。"); };
+            }
             JSONArray assets = release.getJSONArray("assets");
             String name = "Wordleaf-" + version + ".apk";
             String url = "https://github.com/hecongnan/wordleaf/releases/download/" + tag + "/" + name;
@@ -250,7 +258,7 @@ final class AppUpdates {
                     .setPositiveButton("下载并更新", (dialog, button) -> download(url, version, digest.substring(7), size)).create());
             }
             throw new IOException("Asset unavailable");
-        }, () -> {}, cancelled);
+        }, () -> {}, cancelled, silent);
     }
 
     private File apk() { return new File(activity.getCacheDir(), "update.apk"); }

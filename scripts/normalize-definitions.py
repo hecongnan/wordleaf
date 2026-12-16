@@ -215,7 +215,7 @@ def main():
     if args.record_migration:
         if not migration:
             parser.error('No catalog changes to record')
-        write_atomic(args.record_migration, 'const catalogMigration = '+json.dumps(migration, ensure_ascii=False, indent=1)+';\n')
+        write_atomic(args.record_migration, json.dumps(migration, ensure_ascii=False, indent=2)+'\n')
     if changed:
         print('Changed wordbooks:', ', '.join(changed))
     return int(args.check and bool(changed))
