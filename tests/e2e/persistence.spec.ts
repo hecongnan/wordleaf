@@ -148,7 +148,7 @@ test('未完成组重载直接恢复，Android 的本地桥也会保存并在进
   await page.reload()
   await expect(word(page)).toHaveText('explosive')
   await expect(page.locator('.definition')).toBeVisible()
-  expect(await page.evaluate(() => sessionStorage.getItem('checked'))).toBe('yes')
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('checked'))).toBe('yes')
   await page.evaluate(() => window.Wordleaf.back())
   await expect(page.locator('.launch')).toBeVisible()
   await button(page, '数据与设置').click()
@@ -157,6 +157,7 @@ test('未完成组重载直接恢复，Android 的本地桥也会保存并在进
   await page.evaluate(() => sessionStorage.removeItem('checked'))
   await page.reload()
   await expect(page.locator('.launch')).toBeVisible()
+  await page.waitForTimeout(1200)
   expect(await page.evaluate(() => sessionStorage.getItem('checked'))).toBeNull()
 })
 test('旧书独有词条跨复习和重新加载保留释义，导入内容始终按纯文本显示', async ({ page }) => {

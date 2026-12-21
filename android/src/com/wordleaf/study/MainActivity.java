@@ -70,7 +70,9 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> picked;
     private OnBackInvokedCallback backCallback;
     private TextToSpeech speech;
-    private volatile boolean speechReady;
+    private boolean speechReady;
+    private String pendingText;
+    private String pendingAccent;
     private Voice usVoice;
     private Voice ukVoice;
     private String insetScript = "";
@@ -98,14 +100,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void checkUpdate() {
             MainActivity activity = owner.get();
             if (activity != null) activity.runOnUiThread(() -> {
-                if (!activity.isFinishing() && !activity.isDestroyed()) activity.updates.check();
+                if (!activity.isFinishing() && !activity.isDestroyed()) activity.updates().check();
             });
         }
 
         @JavascriptInterface public void autoUpdate() {
             MainActivity activity = owner.get();
             if (activity != null) activity.runOnUiThread(() -> {
-                if (!activity.isFinishing() && !activity.isDestroyed()) activity.updates.check(true);
+                if (!activity.isFinishing() && !activity.isDestroyed()) activity.updates().check(true);
             });
         }
 
@@ -118,25 +120,16 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public void stopSpeaking() {
             MainActivity activity = owner.get();
-            if (activity != null) activity.runOnUiThread(() -> {
-                if (activity.speech != null) activity.speech.stop();
-            });
+            if (activity != null) activity.runOnUiThread(activity::stopSpeech);
         }
 
         @JavascriptInterface public boolean speak(String word) { return speakEnglish(word, "US"); }
 
         @JavascriptInterface public boolean speakEnglish(String word, String accent) {
             MainActivity activity = owner.get();
-            if (activity == null || !activity.speechReady || word == null ||
+            if (activity == null || word == null || word.isEmpty() ||
                     word.length() > TextToSpeech.getMaxSpeechInputLength()) return false;
-            activity.runOnUiThread(() -> {
-                if (activity.speech == null) return;
-                Voice voice = "GB".equals(accent) ? activity.ukVoice : activity.usVoice;
-                if (voice != null) activity.speech.setVoice(voice);
-                if (activity.speech.speak(word, TextToSpeech.QUEUE_FLUSH, null, "wordleaf") == TextToSpeech.ERROR) {
-                    Toast.makeText(activity, "朗读失败，请检查英语语音包。", Toast.LENGTH_SHORT).show();
-                }
-            });
+            activity.runOnUiThread(() -> activity.requestSpeech(word, accent));
             return true;
         }
 
@@ -150,12 +143,10 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         progress = new ProgressStore(getApplicationContext());
         backup = new BackupExport(this, state);
-        updates = new AppUpdates(this);
         browser = new WebView(this);
         browser.setBackgroundColor(PAPER);
         configureWindow();
         configureBrowser();
-        speech = new TextToSpeech(this, status -> runOnUiThread(() -> initSpeech(status)));
         setContentView(browser);
         browser.requestApplyInsets();
         if (Build.VERSION.SDK_INT >= 33) {
@@ -166,9 +157,58 @@ public final class MainActivity extends Activity {
         browser.loadUrl(START);
     }
 
+    private AppUpdates updates() {
+        if (updates == null) updates = new AppUpdates(this);
+        return updates;
+    }
+
+    private void requestSpeech(String text, String accent) {
+        if (isFinishing() || isDestroyed()) return;
+        // Only the most recent request is relevant if several cards change while TTS loads.
+        pendingText = text;
+        pendingAccent = accent;
+        if (speechReady) {
+            speakPending();
+        } else if (speech == null) {
+            try {
+                speech = new TextToSpeech(getApplicationContext(), status ->
+                    new android.os.Handler(getMainLooper()).post(() -> initSpeech(status)));
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Cannot start local speech", error);
+                speechUnavailable();
+            }
+        }
+    }
+
+    private void stopSpeech() {
+        pendingText = null;
+        if (speechReady && speech != null) speech.stop();
+    }
+
+    private void speechUnavailable() {
+        speechReady = false;
+        if (speech != null) speech.shutdown();
+        speech = null;
+        if (pendingText != null) {
+            pendingText = null;
+            Toast.makeText(this, "无法朗读，请在系统设置中安装离线英语语音。", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void speakPending() {
+        if (pendingText == null) return;
+        Voice voice = "GB".equals(pendingAccent) ? ukVoice : usVoice;
+        if (voice == null || speech.setVoice(voice) != TextToSpeech.SUCCESS ||
+            speech.speak(pendingText, TextToSpeech.QUEUE_FLUSH, null, "wordleaf") == TextToSpeech.ERROR) {
+            speechUnavailable();
+        }
+        pendingText = null;
+    }
+
     private void initSpeech(int status) {
-        if (status != TextToSpeech.SUCCESS || speech == null || isDestroyed()) {
-            speechReady = false;
+        if (speech == null || isDestroyed()) return;
+        if (status != TextToSpeech.SUCCESS) {
+            speechUnavailable();
             return;
         }
         boolean ready = false;
@@ -187,12 +227,14 @@ public final class MainActivity extends Activity {
                     .forEach(local::add);
                 usVoice = pickVoice(local, Locale.US);
                 ukVoice = pickVoice(local, Locale.UK);
-                ready = usVoice != null && speech.setVoice(usVoice) == TextToSpeech.SUCCESS;
+                ready = usVoice != null && ukVoice != null;
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "Cannot inspect TTS voices", e);
         }
         speechReady = ready;
+        if (ready) speakPending();
+        else speechUnavailable();
     }
 
     private static Voice pickVoice(Set<Voice> voices, Locale preferred) {
@@ -328,7 +370,7 @@ public final class MainActivity extends Activity {
             picked.onReceiveValue(uri == null ? null : new Uri[]{uri});
             picked = null;
         } else if (request == WRITE_BACKUP) backup.finish(uri);
-        else if (request == AppUpdates.INSTALL_ACCESS) updates.afterSettings();
+        else if (request == AppUpdates.INSTALL_ACCESS) updates().afterSettings();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -341,7 +383,7 @@ public final class MainActivity extends Activity {
             browser.evaluateJavascript("window.Wordleaf && window.Wordleaf.flush()", null);
             browser.onPause();
         }
-        if (speech != null) speech.stop();
+        stopSpeech();
         super.onPause();
     }
 

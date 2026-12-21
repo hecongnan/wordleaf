@@ -365,5 +365,9 @@ export async function initialize() {
     }
   } else if (readPage() === 'study') navigate('home', true)
   else showPage(readPage())
-  if (android && st.settings.checkUpdates) android.autoUpdate?.()
+  if (android && st.settings.checkUpdates) {
+    window.setTimeout(() => {
+      if (progress.peek().settings.checkUpdates) android?.autoUpdate?.()
+    }, 1000)
+  }
 }

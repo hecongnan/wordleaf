@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
@@ -77,6 +78,12 @@ public final class UpgradeProbe extends Instrumentation {
 
     private static void require(boolean valid, String message) throws Exception {
         if (!valid) throw new Exception(message);
+    }
+
+    private static Object activityField(Activity activity, String name) throws Exception {
+        Field field = activity.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(activity);
     }
 
     private static boolean hasProgressStore(Activity activity) {
@@ -262,8 +269,10 @@ public final class UpgradeProbe extends Instrumentation {
     @Override public void onStart() {
         Bundle report = new Bundle();
         try {
+            report.putString("phase", args.getString("phase"));
             boolean seed = "seed".equals(args.getString("phase"));
             boolean reopen = "reopen".equals(args.getString("phase"));
+            boolean normal = "normal".equals(args.getString("phase"));
             boolean legacy = "1.1.0".equals(args.getString("baseline"));
             Intent launch = getTargetContext().getPackageManager().getLaunchIntentForPackage("com.wordleaf.study");
             require(launch != null, "Missing launch activity");
@@ -271,14 +280,33 @@ public final class UpgradeProbe extends Instrumentation {
             Activity activity = startActivitySync(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             runOnMainSync(() -> web = find(activity.getWindow().getDecorView()));
             require(web != null, "Missing WebView");
-            if (reopen) {
+            if (reopen || normal) {
                 waitFor("document.querySelector('[data-act=resume]')");
                 report.putLong("startupMs", SystemClock.elapsedRealtime() - started);
+                report.putString("webReadyMs", eval("return Math.round(performance.now())"));
+                require(activityField(activity, "speech") == null, "Speech engine started before use");
                 JSONObject restored = snapshot("WordleafLocal.readProgress()");
                 verifyDiskProgress(restored, 2, true);
                 require(restored.getJSONObject("fuzzy").length() == 1 &&
                     restored.getJSONObject("due").length() == 2, "Reopen lost a word or a review");
                 eval("document.querySelector('[data-act=resume]').click()");
+                if (normal) {
+                    // This launch follows the large-snapshot test and uses ordinary compact progress.
+                    require(!restored.has("extension"), "Temporary stress data survived a normal save");
+                    JSONObject session = restored.getJSONObject("session");
+                    String current = session.getJSONArray("items").getJSONObject(session.getInt("position"))
+                        .getJSONObject("word").getString("name");
+                    waitFor("document.querySelector('#sheet .focus-word')?.textContent===" + JSONObject.quote(current));
+                    require("true".equals(eval("return !document.querySelector('#sheet .definition')")),
+                        "The next card was revealed without a tap");
+                    require("true".equals(eval("const ok=WordleafLocal.speakEnglish('test','GB');" +
+                        "WordleafLocal.stopSpeaking();return ok")), "Cannot request speech");
+                    waitForIdleSync();
+                    require(activityField(activity, "pendingText") == null, "Stale speech request");
+                    report.putString("status", "PASS");
+                    finish(Activity.RESULT_OK, report);
+                    return;
+                }
                 waitFor("document.querySelector('#sheet .focus-word')?.textContent==='explosive'");
                 waitFor("document.querySelector('#sheet .definition')");
                 eval("document.querySelector('#sheet').click();window.Wordleaf.flush()");

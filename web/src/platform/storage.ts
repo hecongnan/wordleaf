@@ -102,14 +102,16 @@ export class ProgressStore {
         this.warning = '设备存储读取失败，请检查备份。'
       }
     }
-    try {
-      const active = await this.db?.snapshots.get('active')
-      if (!this.native && this.db) candidates.push(active?.text || '')
-    } catch {
-      this.db = undefined
+    if (!this.native) {
+      try {
+        const active = await this.db?.snapshots.get('active')
+        if (this.db) candidates.push(active?.text || '')
+      } catch {
+        this.db = undefined
+      }
     }
     candidates.push(this.local(storageKey))
-    const records = candidates.map((t) => parse(t)).filter((r) => r !== undefined)
+    const records = [...new Set(candidates)].map((t) => parse(t)).filter((r) => r !== undefined)
     const best = records.sort((a, b) => b.progress.revision - a.progress.revision)[0]
     const chosen = best ?? candidates.map((t) => parse(t, true)).find(Boolean)
     if (!chosen) {
@@ -200,7 +202,11 @@ export class ProgressStore {
     return this.mirror(key === 'undo' ? undoKey : 'wordleaf-migration', text)
   }
   async previous(key: 'migration' | 'undo') {
-    const record = await this.db?.snapshots.get(key)
+    const record = await this.db?.snapshots.get(key).catch((error) => {
+      if (!this.native) throw error
+      this.db = undefined
+      return undefined
+    })
     const local = key === 'undo' ? undoKey : 'wordleaf-migration'
     const text = record?.text || this.local(local)
     if (!text) return

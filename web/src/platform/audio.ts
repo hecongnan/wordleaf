@@ -2,10 +2,13 @@ import { android } from './storage'
 import type { Preferences } from '../data/model'
 
 let playId = 0
+let playing: 'system' | 'browser' | undefined
 export function stopSpeaking() {
+  if (!playing) return
   playId++
-  android?.stopSpeaking?.()
-  window.speechSynthesis?.cancel()
+  if (playing === 'system') android?.stopSpeaking?.()
+  else window.speechSynthesis?.cancel()
+  playing = undefined
 }
 
 export async function speak(
@@ -15,9 +18,13 @@ export async function speak(
 ) {
   stopSpeaking()
   const id = playId
-  if (android?.speakEnglish?.(text, accent) ?? android?.speak?.(text)) return
+  if (android?.speakEnglish?.(text, accent) ?? android?.speak?.(text)) {
+    playing = 'system'
+    return
+  }
   const synth = window.speechSynthesis
   if (!synth) return report('请在设备上启用英语语音。')
+  playing = 'browser'
   if (!synth.getVoices().length) {
     await new Promise<void>((resolve) => {
       function ready() {

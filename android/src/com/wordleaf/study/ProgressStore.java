@@ -31,39 +31,49 @@ final class ProgressStore {
         this.context = context;
         database = LearningDatabase.get(context);
         snapshot = new AtomicFile(new File(context.getFilesDir(), "learning.json"));
+        // Start reading on the disk queue while the main thread starts WebView.
+        DISK.execute(() -> {
+            if (latest == null) latest = loadSnapshot();
+        });
+    }
+
+    private String loadSnapshot() {
+        try {
+            String saved = database.read();
+            if (valid(saved)) return saved;
+        } catch (RuntimeException error) {
+            Log.w(MainActivity.TAG, "Cannot read SQLite progress", error);
+        }
+        // Preserve both 1.x storage locations during migration, including an interrupted upgrade.
+        try (FileInputStream input = snapshot.openRead()) {
+            if (input.getChannel().size() <= LIMIT) {
+                byte[] bytes = new byte[(int) input.getChannel().size()];
+                int offset = 0;
+                while (offset < bytes.length) {
+                    int count = input.read(bytes, offset, bytes.length - offset);
+                    if (count < 0) throw new IOException("Incomplete progress file");
+                    offset += count;
+                }
+                String saved = new String(bytes, StandardCharsets.UTF_8);
+                if (valid(saved)) return saved;
+            }
+        } catch (FileNotFoundException e) {
+            // First launch and upgrades can still have only the preferences copy.
+        } catch (IOException e) {
+            Log.w(MainActivity.TAG, "Cannot recover progress file", e);
+        }
+        try {
+            return context.getSharedPreferences("learning", Context.MODE_PRIVATE).getString("snapshot", "");
+        } catch (RuntimeException error) {
+            Log.w(MainActivity.TAG, "Cannot read legacy preferences", error);
+            return "";
+        }
     }
 
     String read() {
         if (latest != null) return latest;
         try {
-            return DISK.submit(() -> {
-                if (latest != null) return latest;
-                try {
-                    String saved = database.read();
-                    if (valid(saved)) return saved;
-                } catch (RuntimeException error) {
-                    Log.w(MainActivity.TAG, "Cannot read SQLite progress", error);
-                }
-                // Preserve both 1.x storage locations during migration, including an interrupted upgrade.
-                try (FileInputStream input = snapshot.openRead()) {
-                    if (input.getChannel().size() <= LIMIT) {
-                        byte[] bytes = new byte[(int) input.getChannel().size()];
-                        int offset = 0;
-                        while (offset < bytes.length) {
-                            int count = input.read(bytes, offset, bytes.length - offset);
-                            if (count < 0) throw new IOException("Incomplete progress file");
-                            offset += count;
-                        }
-                        String saved = new String(bytes, StandardCharsets.UTF_8);
-                        if (valid(saved)) return saved;
-                    }
-                } catch (FileNotFoundException e) {
-                    // First launch and upgrades can still have only the preferences copy.
-                } catch (IOException e) {
-                    Log.w(MainActivity.TAG, "Cannot recover progress file", e);
-                }
-                return context.getSharedPreferences("learning", Context.MODE_PRIVATE).getString("snapshot", "");
-            }).get();
+            return DISK.submit(() -> latest != null ? latest : loadSnapshot()).get();
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             Log.w(MainActivity.TAG, "Cannot read saved progress", e);
