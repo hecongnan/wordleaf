@@ -188,6 +188,10 @@
 .number small {
   font: 400 1.28rem/1 var(--word);
 }
+.number b,
+.number small {
+  font-variant-numeric: tabular-nums;
+}
 .hero-actions {
   margin-top: clamp(32px, 3.4vw, 50px);
   display: flex;

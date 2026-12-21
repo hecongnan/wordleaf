@@ -46,7 +46,7 @@ export type Panel =
   | 'help'
   | 'legacy'
   | 'timeUp'
-  | { book: number }
+  | { book: number; shelf?: readonly number[] }
   | { word: Entry; update?: (result: Entry) => void }
   | { restart: number }
   | { replace: StartOptions }
@@ -65,13 +65,14 @@ export const storageWarning = signal('')
 export const tick = signal(Date.now())
 export const searchQuery = signal('')
 export const transition = signal<'forward' | 'back' | 'reveal' | 'enter'>('enter')
-type Notice = { message: string; undo?: () => boolean; expires: number }
+type NoticeOptions = { undo?: () => boolean; undone?: boolean; ms?: number }
+type Notice = NoticeOptions & { message: string; expires: number }
 export const notice = signal<Notice | null>(null)
 
 let timer = 0
-export function notify(message: string, undo?: () => boolean, ms = undo ? 6000 : 3200) {
+export function notify(message: string, { undo, undone, ms = undo ? 6000 : 3200 }: NoticeOptions = {}) {
   clearTimeout(timer)
-  notice.value = { message, undo, expires: performance.now() + ms }
+  notice.value = { message, undo, undone, expires: performance.now() + ms }
   timer = window.setTimeout(() => {
     notice.value = null
   }, ms)
@@ -80,7 +81,7 @@ export function undoNotice() {
   const msg = notice.peek()
   if (msg?.undo && performance.now() < msg.expires && msg.undo()) {
     changed()
-    notify('已撤销')
+    notify('已撤销', { undone: true })
   }
 }
 export function report(error: unknown) {
@@ -317,14 +318,14 @@ export function mark(entry: Entry, item?: StudyItem) {
     return
   }
   changed()
-  notify('已加入模糊单词', undo, item ? 3000 : 6000)
+  notify('已加入模糊单词', { undo, ms: item ? 3000 : 6000 })
 }
 export function remove(ids: string[]) {
   const undo = removeMarks(progress.peek(), ids, page.peek() === 'study')
   changed()
-  notify(ids.length === 1 ? '已移出模糊单词' : '已移出 ' + ids.length + ' 个单词', () =>
-    undo(progress.peek()),
-  )
+  notify(ids.length === 1 ? '已移出模糊单词' : '已移出 ' + ids.length + ' 个单词', {
+    undo: () => undo(progress.peek()),
+  })
 }
 export function toggleMark(entry: Entry, item: StudyItem) {
   const id = wordId(entry.key, entry.word.name)

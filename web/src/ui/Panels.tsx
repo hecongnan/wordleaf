@@ -429,7 +429,7 @@ export function Panels() {
   if (open === 'help') return <Help />
   if (open === 'about') return <About />
   if ('word' in open) return <WordPanel entry={open.word} update={open.update} />
-  if ('book' in open) return <BookInfo id={open.book} />
+  if ('book' in open) return <BookInfo id={open.book} shelf={open.shelf} />
   const restart = 'restart' in open
   return (
     <Dialog title={restart ? '从头学习这本书？' : '开始新的一组？'}>

@@ -14,6 +14,30 @@ const point = (e: MouseEvent) => ({ x: e.clientX, y: e.clientY })
 const ignored = (target: EventTarget | null) =>
   target instanceof Element && target.closest('[data-control],a,summary')
 
+export function canSwipe(e: PointerEvent) {
+  return (
+    e.isPrimary &&
+    e.button === 0 &&
+    (e.pointerType !== 'touch' || !document.documentElement.hasAttribute('data-zoomed'))
+  )
+}
+
+// Chromium can consume the very next tap to stop a fling. Claim only a
+// single-finger horizontal drag, leaving vertical scrolling and pinch zoom native.
+export function claimSwipe(e: TouchEvent, start: Point | null, leftOnly = false) {
+  if (
+    !start ||
+    !e.cancelable ||
+    e.touches.length !== 1 ||
+    document.documentElement.hasAttribute('data-zoomed')
+  )
+    return
+  const touch = e.touches[0]
+  const dx = touch.clientX - start.x
+  if (leftOnly && dx > 0) return
+  if (Math.abs(dx) > Math.max(9, Math.abs(touch.clientY - start.y) * 1.6)) e.preventDefault()
+}
+
 export function useCardGestures(actions: Gestures) {
   const start = useRef<Point | null>(null)
   const last = useRef<Point | null>(null)
@@ -45,7 +69,12 @@ export function useCardGestures(actions: Gestures) {
     }
   }, [])
   function down(e: PointerEvent) {
-    if (e.button !== 0 || !e.isPrimary || ignored(e.target)) return
+    if (!e.isPrimary) {
+      clear()
+      suppress.current = true
+      return
+    }
+    if (e.button !== 0 || ignored(e.target)) return
     // Claim the pair at second contact. A slower second release must not reveal
     // the first card while the user's finger is still on the glass.
     if (waiting.current && last.current && near(last.current, point(e))) clearTimeout(waiting.current)
@@ -80,7 +109,7 @@ export function useCardGestures(actions: Gestures) {
     const dx = e.clientX - start.current.x
     const dy = e.clientY - start.current.y
     start.current = null
-    if (Math.abs(dx) > 52 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
+    if (canSwipe(e) && Math.abs(dx) > 52 && Math.abs(dx) > 1.6 * Math.abs(dy)) {
       clear()
       suppress.current = true
       if (dx > 0) actions.previous()
@@ -113,6 +142,7 @@ export function useCardGestures(actions: Gestures) {
   }
   return {
     onPointerDown: down,
+    onTouchMove: (e: TouchEvent) => claimSwipe(e, start.current),
     onPointerMove: move,
     onPointerUp: up,
     onPointerCancel: clear,

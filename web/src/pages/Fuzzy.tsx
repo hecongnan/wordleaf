@@ -26,6 +26,8 @@ export function Fuzzy() {
       }
     })
     .reverse()
+  const sources = new Set(marks.map((m) => m.origin))
+  if (source !== 'all') sources.add(source)
   const filtered = marks
     .filter((m) => {
       if (source !== 'all' && source !== m.origin) return false
@@ -99,7 +101,7 @@ export function Fuzzy() {
               }}
             >
               <option value="all">全部词书</option>
-              {[...new Set(marks.map((m) => m.origin))].map((name) => (
+              {[...sources].map((name) => (
                 <option key={name}>{name}</option>
               ))}
             </select>

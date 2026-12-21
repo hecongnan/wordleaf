@@ -212,6 +212,10 @@ public final class UpgradeProbe extends Instrumentation {
     }
 
     private void verifyNative(Activity activity) throws Exception {
+        boolean[] zoom = new boolean[1];
+        runOnMainSync(() -> zoom[0] = web.getSettings().supportZoom() &&
+            web.getSettings().getBuiltInZoomControls() && !web.getSettings().getDisplayZoomControls());
+        require(zoom[0], "Pinch zoom must be enabled without covering the flashcard controls");
         require("true".equals(eval("return WordleafLocal.saveProgress(null)===false && " +
             "WordleafLocal.saveProgress(JSON.stringify({selected:0,goal:20,cursor:null,days:{},due:{}}))===false")),
             "Native validation accepted null");

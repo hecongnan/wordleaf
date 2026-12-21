@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type CDPSession, type Page } from '@playwright/test'
 import type { Progress } from '../../web/src/data/model'
 export { expect }
 export const test = base.extend<{ verifyErrors: void }>({
@@ -19,6 +19,19 @@ export const test = base.extend<{ verifyErrors: void }>({
 export const phone = { hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } }
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 export const word = (page: Page) => page.locator('#sheet .focus-word')
+// Send real touchscreen events so we also exercise Chromium's gesture handling.
+export async function swipe(cdp: CDPSession, from: number, to: number, y: number) {
+  for (const [type, x] of [
+    ['touchStart', from],
+    ['touchMove', (from + to) / 2],
+    ['touchMove', to],
+    ['touchEnd', to],
+  ] as const)
+    await cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    })
+}
 export const local = (page: Page) =>
   page.evaluate(() => JSON.parse(localStorage.getItem('wordleaf1') || '{}') as Progress)
 export async function firstCard(page: Page) {

@@ -1,6 +1,15 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { ArrowLeft, Bookmark, BookmarkCheck, Check, ChevronRight, Volume2, X } from 'lucide-preact'
+import {
+  ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
+  Check,
+  ChevronRight,
+  Undo2,
+  Volume2,
+  X,
+} from 'lucide-preact'
 import { books } from '../data/catalog'
 import { wordId, type Entry } from '../data/model'
 import { busy, mark, navigate, notice, panel, progress, undoNotice, voice } from '../store'
@@ -88,15 +97,15 @@ export function Toast() {
   const info = notice.value
   const host = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
-    if (info?.undo) leaves(host.current, true)
+    if (info?.undo || info?.undone) leaves(host.current, info.undone ? 'scatter' : 'collect')
   }, [info])
   return (
     <div class={'toast' + (info ? ' visible' : '')} role="status">
       {info && (
         <>
-          {info.undo && (
-            <span ref={host} class="toast-mark" aria-hidden="true">
-              <Check size={17} />
+          {(info.undo || info.undone) && (
+            <span key={info.expires} ref={host} class="toast-mark" aria-hidden="true">
+              {info.undone ? <Undo2 size={17} /> : <Check size={17} />}
             </span>
           )}
           <span>{info.message}</span>

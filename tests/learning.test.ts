@@ -151,6 +151,17 @@ test('batch undo restores only the removed entries and preserves mark history', 
   expect(st.marks['0:cancel']).toBe(2)
   expect(st.fuzzy['0:cancel'].added).toBe(now)
 })
+test('undo keeps imported marks with identical dates in their original order', () => {
+  const st = fixture()
+  addMark(st, first, undefined, 0)
+  addMark(st, second, undefined, 0)
+  const order = Object.keys(st.fuzzy)
+  const undo = removeMarks(st, [order[0]])
+  const next = { ...st }
+  undo(next)
+  expect(Object.keys(next.fuzzy)).toEqual(order)
+  expect(Object.keys(st.fuzzy)).toEqual([order[1]])
+})
 test('home resumes sessions, proposes achievable groups and accounts for past speed', () => {
   const st = emptyProgress()
   expect(nextAction(st).action).toBe('books')

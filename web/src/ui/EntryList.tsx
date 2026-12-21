@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
 import { hydrate, resolveEntry } from '../data/library'
 import { definitionRows } from '../data/dictionary'
 import type { WordRef } from '../data/model'
 import { panel, report } from '../store'
+import { canSwipe, claimSwipe } from './gestures'
 import { Sound } from './shared'
 
 export type Row = { key: string; word: WordRef; id: string }
@@ -39,7 +40,7 @@ export function EntryList<T extends Row>({
       active = false
     }
   }, [keys])
-  let start: { x: number; y: number; id: string } | undefined
+  const origin = useRef<{ x: number; y: number; id: string } | null>(null)
   return (
     <>
       <ul class="word-list" data-ready={ready}>
@@ -51,14 +52,19 @@ export function EntryList<T extends Row>({
               key={item.id}
               class={'word-row' + (swipe ? ' swipe' : '')}
               onPointerDown={(e) => {
-                if (swipe && e.isPrimary) start = { x: e.clientX, y: e.clientY, id: item.id }
+                origin.current =
+                  swipe && canSwipe(e) ? { x: e.clientX, y: e.clientY, id: item.id } : null
               }}
+              onTouchMove={swipe ? (e) => claimSwipe(e, origin.current, true) : undefined}
               onPointerCancel={() => {
-                start = undefined
+                origin.current = null
               }}
               onPointerUp={(e) => {
+                const start = origin.current
+                origin.current = null
                 if (
                   start &&
+                  e.isPrimary &&
                   swipe &&
                   start.id === item.id &&
                   start.x - e.clientX > 70 &&
@@ -67,7 +73,6 @@ export function EntryList<T extends Row>({
                   e.preventDefault()
                   swipe(item)
                 }
-                start = undefined
               }}
             >
               {selection && (

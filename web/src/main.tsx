@@ -70,6 +70,12 @@ function App() {
     }
     document.addEventListener('keydown', shortcut)
     document.addEventListener('pointerdown', touchFeedback)
+    const viewport = window.visualViewport
+    const syncZoom = () => {
+      document.documentElement.toggleAttribute('data-zoomed', (viewport?.scale ?? 1) > 1.01)
+    }
+    viewport?.addEventListener('resize', syncZoom)
+    syncZoom()
     const preference = matchMedia('(prefers-reduced-motion: reduce)')
     const refresh = () => {
       const now = new Date()
@@ -80,6 +86,7 @@ function App() {
     return () => {
       document.removeEventListener('keydown', shortcut)
       document.removeEventListener('pointerdown', touchFeedback)
+      viewport?.removeEventListener('resize', syncZoom)
       preference.removeEventListener('change', refresh)
     }
   }, [])

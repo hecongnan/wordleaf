@@ -414,8 +414,11 @@ progress::-moz-progress-bar {
   color: var(--primary);
   font-weight: 650;
 }
-.navbar .nav-link[aria-current]:after {
-  content: '';
+.navbar .nav-link {
+  overflow: visible;
+}
+.nav-marker {
+  pointer-events: none;
   position: absolute;
   height: 3px;
   border-radius: 50px;

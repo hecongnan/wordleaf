@@ -238,6 +238,7 @@ export function pruneFuzzySession(st: Progress) {
 
 export function removeMarks(st: Progress, ids: string[], inStudy = false) {
   const paused = st.session
+  const order = Object.keys(st.fuzzy)
   const removed = ids.filter((id) => st.fuzzy[id]).map((id) => [id, st.fuzzy[id]] as const)
   const keys = new Set(ids)
   const marked = st.session?.items.filter((e) => e.marked && keys.has(wordId(e.key, e.word.name))) ?? []
@@ -246,7 +247,15 @@ export function removeMarks(st: Progress, ids: string[], inStudy = false) {
   if (!inStudy) pruneFuzzySession(st)
   const after = st.session
   return (current = st) => {
-    for (const [id, mark] of removed) current.fuzzy[id] ??= mark
+    // Imported marks can share a timestamp. Restore the previous tie order and
+    // preserve any newer marks, including a word added again before undo.
+    const restored: Progress['fuzzy'] = {}
+    const saved = new Map(removed)
+    for (const id of order) {
+      const mark = current.fuzzy[id] ?? saved.get(id)
+      if (mark) restored[id] = mark
+    }
+    current.fuzzy = { ...restored, ...current.fuzzy }
     if (paused && paused !== after && current.session === after) current.session = paused
     marked.forEach((e) => {
       e.marked = true

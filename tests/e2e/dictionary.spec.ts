@@ -1,4 +1,4 @@
-import { button, expect, local, overflow, phone, test, word } from './flows'
+import { button, expect, local, overflow, phone, swipe, test, word } from './flows'
 
 test('查词页可核对词书，词性、词组和例句分区显示', async ({ page }) => {
   const queries: string[] = []
@@ -168,6 +168,11 @@ test.describe('模糊单词', () => {
     await page.mouse.up()
     await expect(page.locator('.word-row')).toHaveCount(1)
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await button(page, '撤销').tap()
+    await expect(page.locator('.word-row')).toHaveCount(2)
+    const cdp = await page.context().newCDPSession(page)
+    await swipe(cdp, row.x + 172, row.x + 23, y)
+    await expect(page.locator('.word-row')).toHaveCount(1)
     await button(page, '撤销').tap()
     await expect(page.locator('.word-row')).toHaveCount(2)
     await expect.poll(async () => Object.keys((await local(page)).fuzzy).length).toBe(2)

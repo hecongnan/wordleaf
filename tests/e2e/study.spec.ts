@@ -1,4 +1,4 @@
-import { button, expect, firstCard, goal, local, phone, test, word } from './flows'
+import { button, expect, firstCard, goal, local, phone, swipe, test, word } from './flows'
 
 test.describe('触屏背词', () => {
   test.use(phone)
@@ -39,21 +39,9 @@ test.describe('触屏背词', () => {
     await page.goto('/')
     await firstCard(page)
     const cdp = await page.context().newCDPSession(page)
-    const swipe = async (a: number, b: number) => {
-      for (const [type, x] of [
-        ['touchStart', a],
-        ['touchMove', (a + b) / 2],
-        ['touchMove', b],
-        ['touchEnd', b],
-      ] as const)
-        await cdp.send('Input.dispatchTouchEvent', {
-          type,
-          touchPoints: type === 'touchEnd' ? [] : [{ x, y: 350 }],
-        })
-    }
-    await swipe(299, 60)
+    await swipe(cdp, 299, 60, 350)
     await expect(word(page)).toHaveText('explosive')
-    await swipe(55, 299)
+    await swipe(cdp, 55, 299, 350)
     await expect(word(page)).toHaveText('cancel')
     await expect(page.locator('.meaning')).toHaveCount(1)
     await button(page, '下一个').tap()
@@ -71,6 +59,41 @@ test.describe('触屏背词', () => {
     await button(page, '返回当前单词').tap()
     await expect(word(page)).toHaveText('explosive')
     await expect.poll(async () => (await local(page)).cursor[0]).toBe(1)
+  })
+  test('长释义可纵向滚动，双指缩放后可平移阅读而不会切词', async ({ page }) => {
+    await page.goto('/')
+    await firstCard(page)
+    await page.setViewportSize({ width: 680, height: 315 })
+    await button(page, '点击查看释义').tap()
+    const cdp = await page.context().newCDPSession(page)
+    const card = page.locator('#sheet')
+    for (const y of [221, 186, 154, 122, 83]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: y === 221 ? 'touchStart' : 'touchMove',
+        touchPoints: [{ x: 125, y }],
+      })
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect.poll(() => card.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await expect(word(page)).toHaveText('cancel')
+    for (const radius of [38, 59, 77, 110, 138]) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: radius === 38 ? 'touchStart' : 'touchMove',
+        touchPoints: [
+          { x: 340 - radius, y: 148, id: 0 },
+          { x: 340 + radius, y: 148, id: 1 },
+        ],
+      })
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(page.locator('html')).toHaveAttribute('data-zoomed', '')
+    await expect(card).toHaveCSS('touch-action', 'manipulation')
+    const offset = () => page.evaluate(() => window.visualViewport!.offsetLeft)
+    const left = await offset()
+    await swipe(cdp, 480, 188, 148)
+    await expect.poll(offset).toBeGreaterThan(left)
+    await expect(word(page)).toHaveText('cancel')
+    await expect(card.locator('.definition')).toBeVisible()
   })
   test('长按朗读词与例句，读音按钮不触发切词', async ({ page }) => {
     await page.addInitScript(() => {

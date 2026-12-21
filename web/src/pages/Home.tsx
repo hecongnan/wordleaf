@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -19,6 +19,7 @@ import { nextAction } from '../learning/session'
 import { busy, launch, navigate, panel, progress, tick } from '../store'
 import { Cover, More, Sound } from '../ui/shared'
 import { period, Scenery } from '../ui/layout'
+import { motion } from '../ui/motion'
 
 const timeOfDay = {
   night: { title: '晚上好', Icon: Moon },
@@ -154,6 +155,31 @@ function CurrentBook({ index }: { index: number }) {
   )
 }
 
+function Amount({ value, goal }: { value: number; goal?: number }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const previous = useRef({ value, goal })
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = { value, goal }
+    const delta = value - before.value || (goal ?? 0) - (before.goal ?? 0)
+    if (!delta || !ref.current || motion() !== 'full') return
+    const animation = ref.current.animate(
+      [
+        { opacity: 0.48, transform: 'translateY(' + Math.sign(delta) * 8 + 'px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      { duration: 230, easing: 'cubic-bezier(.25,.86,.32,1.18)' },
+    )
+    return () => animation.cancel()
+  }, [value, goal])
+  return (
+    <span class="number" ref={ref}>
+      <b>{value}</b>
+      {goal !== undefined && <small>/ {goal}</small>}
+    </span>
+  )
+}
+
 export function Home() {
   const st = progress.value
   const now = new Date(tick.value)
@@ -206,27 +232,20 @@ export function Home() {
                 <span>
                   今日新学 <PencilLine size={14} />
                 </span>
-                <span class="number">
-                  <b>{learned}</b>
-                  <small>/ {st.goal}</small>
-                </span>
+                <Amount value={learned} goal={st.goal} />
                 <span class="sr-only">词，调整目标</span>
               </button>
               <button onClick={() => navigate('review')}>
                 <span>
                   待复习 <ChevronRight size={15} />
                 </span>
-                <span class="number">
-                  <b>{due}</b>
-                </span>
+                <Amount value={due} />
               </button>
               <button onClick={() => navigate('fuzzy')}>
                 <span>
                   模糊单词 <ChevronRight size={15} />
                 </span>
-                <span class="number">
-                  <b>{Object.keys(st.fuzzy).length}</b>
-                </span>
+                <Amount value={Object.keys(st.fuzzy).length} />
               </button>
             </div>
             <div class="hero-actions">

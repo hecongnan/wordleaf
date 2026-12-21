@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { button, expect, firstCard, overflow, phone, test, word } from './flows'
+import { button, expect, firstCard, overflow, phone, swipe, test, word } from './flows'
 
 async function audit(page: Page, label: string) {
   const result = await new AxeBuilder({ page })
@@ -21,6 +21,12 @@ test.describe('无障碍与布局', () => {
     await expect(page.locator('.volume')).toHaveCount(7)
     await button(page, '考研').click()
     await expect(page.locator('.volume')).toHaveCount(2)
+    await page.locator('.volume-object').first().click()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('dialog').locator('h3')).toHaveText('考研英语红宝书')
+    await button(page, '下一本').click()
+    await expect(page.getByRole('dialog').locator('h3')).toHaveText('考研英语词汇')
+    await page.keyboard.press('Escape')
     await button(page, '全部').click()
     const first = page.locator('.volume-object').first()
     await first.hover()
@@ -62,6 +68,28 @@ test.describe('无障碍与布局', () => {
 })
 test.describe('移动端', () => {
   test.use({ ...phone, reducedMotion: 'reduce' })
+  test('滑动切书遵循当前分类和正在学习的词书置顶顺序', async ({ page }) => {
+    await page.goto('/#books')
+    await button(page, '四六级').tap()
+    const volumes = page.locator('.volume-object')
+    await volumes.last().tap()
+    const title = page.getByRole('dialog').locator('h3')
+    await expect(title).toHaveText('新东方六级词汇（乱序版）')
+    const cover = (await page.locator('.book-info .bound').boundingBox())!
+    const y = cover.y + cover.height / 2
+    const cdp = await page.context().newCDPSession(page)
+    await swipe(cdp, 228, 82, y)
+    await expect(title).toHaveText('英语四级词汇')
+    await swipe(cdp, 160, 296, y)
+    await expect(title).toHaveText('新东方六级词汇（乱序版）')
+    await button(page, '开始学习').tap()
+    await expect(word(page)).toBeVisible()
+    await button(page, '退出背词').tap()
+    await expect(volumes.first()).toContainText('新东方六级')
+    await volumes.first().tap()
+    await button(page, '下一本').tap()
+    await expect(title).toHaveText('英语四级词汇')
+  })
   test('安全区、小屏竖屏与横屏布局，30 天可滚动统计', async ({ page }) => {
     test.setTimeout(52000)
     await page.goto('/')

@@ -2,12 +2,14 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { busy, chooseBook, panel, progress } from '../store'
+import { canSwipe, claimSwipe } from '../ui/gestures'
 import { Cover, Dialog, Heading } from '../ui/shared'
 
 const categories = ['全部', '四六级', '考研', '专四专八']
 const group = (id: number) => [1, 1, 2, 3, 3, 1, 2][id]
+const catalogue = books.map((_, id) => id)
 
-function Volume({ id }: { id: number }) {
+function Volume({ id, shelf }: { id: number; shelf: readonly number[] }) {
   const st = progress.value
   const book = books[id]
   const count = st.cursor[id] || 0
@@ -18,7 +20,7 @@ function Volume({ id }: { id: number }) {
         class="volume-object"
         aria-haspopup="dialog"
         onClick={() => {
-          panel.value = { book: id }
+          panel.value = { book: id, shelf }
         }}
       >
         <span class="endpaper">
@@ -51,7 +53,9 @@ function Volume({ id }: { id: number }) {
 export function Books() {
   const [filter, setFilter] = useState(0)
   const current = progress.value.selected
-  const order = [current, ...books.map((_, i) => i).filter((i) => i !== current)]
+  const shelf = [current, ...catalogue.filter((id) => id !== current)].filter(
+    (id) => !filter || group(id) === filter,
+  )
   return (
     <main class="content library">
       <Heading>词书架</Heading>
@@ -63,11 +67,9 @@ export function Books() {
         ))}
       </div>
       <section class="shelves">
-        {order
-          .filter((i) => !filter || group(i) === filter)
-          .map((i) => (
-            <Volume id={i} key={i} />
-          ))}
+        {shelf.map((id) => (
+          <Volume id={id} key={id} shelf={shelf} />
+        ))}
       </section>
       <button
         class="quiet"
@@ -81,33 +83,38 @@ export function Books() {
   )
 }
 
-export function BookInfo({ id }: { id: number }) {
+export function BookInfo({ id, shelf = catalogue }: { id: number; shelf?: readonly number[] }) {
   const info = books[id]
   const count = progress.value.cursor[id] || 0
   const origin = useRef<{ x: number; y: number } | null>(null)
   function move(offset: number) {
-    panel.value = { book: (id + offset + books.length) % books.length }
+    const index = (shelf.indexOf(id) + offset + shelf.length) % shelf.length
+    panel.value = { book: shelf[index], shelf }
   }
   useLayoutEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.key === 'ArrowLeft') move(-1)
-      if (e.key === 'ArrowRight') move(1)
+      if (e.altKey || e.ctrlKey || e.metaKey || busy.peek()) return
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        move(e.key === 'ArrowLeft' ? -1 : 1)
+      }
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [id])
+  }, [id, shelf])
   return (
     <Dialog title="词书详情">
       <div
         class="book-info"
         onPointerDown={(e) => {
-          origin.current = { x: e.clientX, y: e.clientY }
+          origin.current = canSwipe(e) && !busy.peek() ? { x: e.clientX, y: e.clientY } : null
         }}
+        onTouchMove={(e) => claimSwipe(e, origin.current)}
         onPointerCancel={() => {
           origin.current = null
         }}
         onPointerUp={(e) => {
-          if (!origin.current) return
+          if (!origin.current || !e.isPrimary) return
           const dx = e.clientX - origin.current.x
           if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(e.clientY - origin.current.y) * 1.6)
             move(dx > 0 ? -1 : 1)
@@ -115,13 +122,13 @@ export function BookInfo({ id }: { id: number }) {
         }}
       >
         <div class="line">
-          <button class="icon" aria-label="上一本" onClick={() => move(-1)}>
+          <button class="icon" aria-label="上一本" disabled={busy.value} onClick={() => move(-1)}>
             <ArrowLeft />
           </button>
           <div key={id} class="bound">
             <Cover book={id} />
           </div>
-          <button class="icon" aria-label="下一本" onClick={() => move(1)}>
+          <button class="icon" aria-label="下一本" disabled={busy.value} onClick={() => move(1)}>
             <ArrowRight />
           </button>
         </div>

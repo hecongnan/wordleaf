@@ -69,9 +69,11 @@ export function touchFeedback(event: PointerEvent) {
   ).onfinish = () => wave.remove()
 }
 
-export function leaves(host: HTMLElement | null, small = false) {
+export function leaves(host: HTMLElement | null, effect: 'fall' | 'collect' | 'scatter' = 'fall') {
   if (!host || motion() !== 'full' || !host.animate) return
+  const small = effect !== 'fall'
   const amount = small ? 7 : 14
+  const height = small ? 0 : host.offsetHeight
   for (let i = 0; i < amount; i++) {
     const leaf = document.createElement('i')
     leaf.className = small ? 'spark' : 'falling-leaf'
@@ -79,7 +81,7 @@ export function leaves(host: HTMLElement | null, small = false) {
     leaf.style.top = small ? '40%' : '-10%'
     host.appendChild(leaf)
     const x = small ? (Math.random() - 0.5) * 90 : Math.random() * 140 - 70
-    const y = small ? -(25 + Math.random() * 28) : host.offsetHeight * 1.1
+    const y = small ? -(25 + Math.random() * 28) : height * 1.1
     leaf.animate(
       [
         { transform: 'translate(0,0) rotate(0)', opacity: 0 },
@@ -90,7 +92,8 @@ export function leaves(host: HTMLElement | null, small = false) {
         },
       ],
       {
-        duration: small ? 660 : 2400,
+        duration: small ? 440 : 2400,
+        direction: effect === 'collect' ? 'reverse' : 'normal',
         delay: Math.random() * (small ? 140 : 700),
         easing: small ? 'ease-out' : 'ease-in-out',
       },

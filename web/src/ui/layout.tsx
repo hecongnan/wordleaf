@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   BookOpen,
   Bookmark,
@@ -25,17 +25,38 @@ const routes = [
 ] as const
 
 function Navigation({ mobile = false }: { mobile?: boolean }) {
+  const current = page.value
+  const marker = useRef<HTMLSpanElement>(null)
+  const previous = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (mobile) return
+    const active = marker.current
+    const from = previous.current
+    const to = active?.parentElement
+    previous.current = to ?? null
+    if (!active || !from || !to || motion() !== 'full' || !to.offsetWidth) return
+    const dx = from.offsetLeft - to.offsetLeft + (from.offsetWidth - to.offsetWidth) / 2
+    const animation = active.animate(
+      [
+        { transform: 'translateX(' + dx + 'px) scaleX(' + from.offsetWidth / to.offsetWidth + ')' },
+        { transform: 'none' },
+      ],
+      { duration: 285, easing: 'cubic-bezier(.2,.83,.25,1.06)' },
+    )
+    return () => animation.cancel()
+  }, [current, mobile])
   return (
     <nav class={mobile ? 'menu-list' : 'navbar desktop'} aria-label="主导航">
       {routes.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
           class="nav-link"
-          aria-current={page.value === id ? 'page' : undefined}
+          aria-current={current === id ? 'page' : undefined}
           onClick={() => navigate(id)}
         >
           {mobile && <Icon />}
           {mobile ? pages[id] : label}
+          {!mobile && current === id && <span ref={marker} class="nav-marker" aria-hidden="true" />}
         </button>
       ))}
     </nav>
