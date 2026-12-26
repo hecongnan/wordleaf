@@ -2,10 +2,11 @@ import { useState } from 'preact/hooks'
 import { BookmarkCheck, Check, ChevronRight, CircleHelp, DatabaseBackup, Info } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { wordId, type Preferences } from '../data/model'
-import { estimatedCount } from '../learning/session'
+import { dailyRemaining, estimatedCount, sessionFor } from '../learning/session'
 import { android } from '../platform/storage'
 import {
   busy,
+  changeGoal,
   changed,
   configure,
   exitStudy,
@@ -15,6 +16,7 @@ import {
   page,
   panel,
   progress,
+  report,
   voice,
 } from '../store'
 import { BookInfo } from '../pages/Books'
@@ -34,10 +36,7 @@ function Goal() {
         onSubmit={(e) => {
           e.preventDefault()
           if (!valid) return
-          progress.peek().goal = goal
-          changed(true)
-          panel.value = null
-          notify('每日目标已设为 ' + goal + ' 词')
+          void changeGoal(goal).catch(report)
         }}
       >
         <div class="segments">
@@ -59,7 +58,7 @@ function Goal() {
             onInput={(e) => setGoal(e.currentTarget.valueAsNumber)}
           />
         </label>
-        <small>{valid ? '调整后从下一组开始生效。' : '请输入 1 至 200 的整数。'}</small>
+        <small>{valid ? '已学词数会保留，剩余任务按新目标调整。' : '请输入 1 至 200 的整数。'}</small>
         <button class="primary" disabled={!valid}>
           保存目标
         </button>
@@ -72,6 +71,9 @@ function Duration() {
   const st = progress.value
   const [book, setBook] = useState(st.selected)
   const remaining = books[book].total - (st.cursor[book] || 0)
+  const timed = sessionFor(st, 'timed')
+  const seconds =
+    timed && timed.targetMinutes ? Math.max(0, timed.targetMinutes * 60 - timed.elapsed) : 0
   return (
     <Dialog title="限时学习">
       <div class="stack">
@@ -86,6 +88,17 @@ function Duration() {
           </select>
         </label>
         <p>按学习速度估算词数。到点会提醒你，可以继续或休息。</p>
+        {timed && (
+          <button class="duration" disabled={busy.value} onClick={() => launch({ resume: 'timed' })}>
+            <b>继续限时学习</b>
+            <span>
+              {books[timed.book].title}
+              {seconds > 0 &&
+                ' · 剩余 ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')}
+            </span>
+            <ChevronRight size={17} />
+          </button>
+        )}
         {[2, 5, 10].map((n) => (
           <button
             key={n}
@@ -100,7 +113,7 @@ function Duration() {
         ))}
         {remaining ? (
           <button class="quiet" onClick={() => launch({ mode: 'learn', book })}>
-            按每日计划学习
+            {dailyRemaining(st, new Date(), book) ? '按每日计划学习' : '今日已达标，继续加练'}
           </button>
         ) : (
           <small>这本词书已经学完，请选择另一本。</small>
@@ -187,7 +200,11 @@ function Settings() {
               onChange={() => configure({ doubleTap: !prefs.doubleTap })}
             />
           </label>
-          <small>关闭后单击直接响应，仍可点书签标记。</small>
+          <small>
+            {prefs.doubleTap
+              ? '单击会稍等以识别双击。点底部按钮可立即翻卡。'
+              : '单击立即翻卡，点书签可标记模糊词。'}
+          </small>
           <label class="setting">
             始终显示音标
             <input
@@ -309,7 +326,7 @@ function Settings() {
           )}
         </div>
         <small>
-          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || '2.0.1'}
+          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || '2.0.2'}
         </small>
       </div>
     </Dialog>
@@ -348,7 +365,7 @@ function Help() {
         <dt>查看和切换</dt>
         <dd>点词卡看释义，再点进入下一词。向右滑回看，向左滑前进。点顶端进度可跳回已看过的单词。</dd>
         <dt>标记模糊词</dt>
-        <dd>双击词卡或点书签加入，3 秒内可以撤销。模糊词专项复习时使用单击和书签。</dd>
+        <dd>点书签加入，3 秒内可以撤销。可在背词设置中开启双击标记，模糊词专项复习时仅用书签标记。</dd>
         <dt>发音</dt>
         <dd>长按单词或英文例句，或点击扬声器朗读。</dd>
         <dt>键盘操作</dt>
@@ -437,7 +454,7 @@ export function Panels() {
         <p>
           {restart
             ? '将重置「' + books[open.restart].name + '」的学习位置，保留词汇记录和复习计划。'
-            : '当前组还有未完成的单词。开始新一组后，已学进度会保留，当前组的回看记录将被替换。'}
+            : '这个模式还有未完成的单词。开始新一组后会替换原组，保留已学进度和其他模式的记录。'}
         </p>
         <button
           class="primary"

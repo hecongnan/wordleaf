@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import { checkedSize, clean, decode, encode } from '../data/backup'
-import { emptyProgress, type Progress, type Word } from '../data/model'
+import { dateKey, emptyProgress, type Progress, type Word } from '../data/model'
 
 export interface Android {
   readProgress(): string
@@ -95,6 +95,7 @@ export class ProgressStore {
 
   async load() {
     const candidates: string[] = []
+    let active: Snapshot | undefined
     if (this.native) {
       try {
         candidates.push(this.native.readProgress())
@@ -104,7 +105,7 @@ export class ProgressStore {
     }
     if (!this.native) {
       try {
-        const active = await this.db?.snapshots.get('active')
+        active = await this.db?.snapshots.get('active')
         if (this.db) candidates.push(active?.text || '')
       } catch {
         this.db = undefined
@@ -122,6 +123,16 @@ export class ProgressStore {
       return emptyProgress()
     }
     const state = chosen.progress
+    // Before 2.0.1, revealing the first card could leave no dated study events.
+    // An older matching snapshot proves that card was opened before today.
+    if (
+      state.session &&
+      !state.session.day &&
+      active?.text === chosen.raw &&
+      active.created > 0 &&
+      active.created < new Date().setHours(0, 0, 0, 0)
+    )
+      state.session.day = dateKey(new Date(active.created))
     this.committed = state.revision
     if (chosen.migrated || !best) {
       const preserved = await this.archive('migration', chosen.raw)

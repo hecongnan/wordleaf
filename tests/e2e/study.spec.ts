@@ -1,10 +1,31 @@
+import type { Page } from '@playwright/test'
 import { button, expect, firstCard, goal, local, phone, swipe, test, word } from './flows'
+
+async function enableDoubleTap(page: Page) {
+  await button(page, '背词设置').click()
+  await page.getByLabel('双击加入模糊单词').check()
+  await button(page, '关闭弹窗').click()
+}
 
 test.describe('触屏背词', () => {
   test.use(phone)
+  test('默认单击不等待双击窗口，连续两次触摸只学一个词', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-04-01T12:00:00+08:00') })
+    await page.goto('/')
+    await firstCard(page)
+    // No timers can elapse between the tap and either assertion.
+    await page.clock.pauseAt(new Date('2026-04-01T12:01:00+08:00'))
+    await page.touchscreen.tap(175, 366)
+    await expect(page.locator('.meaning')).toContainText('取消')
+    await page.touchscreen.tap(175, 366)
+    await expect(word(page)).toHaveText('explosive')
+    await expect(page.locator('.study-progress')).toHaveAttribute('value', '1')
+    await expect(button(page, '撤销')).toHaveCount(0)
+  })
   test('快速双击不闪现释义，撤销后仍可单击揭晓', async ({ page }) => {
     await page.goto('/')
     await firstCard(page)
+    await enableDoubleTap(page)
     await page.evaluate(() => {
       const sheet = document.getElementById('sheet')!
       new MutationObserver((changes) => {
@@ -235,7 +256,7 @@ test('末词加入可撤销，目标达成后继续背诵，回看保持统计',
   await page.goto('/')
   await goal(page, 1)
   await firstCard(page)
-  await page.locator('#sheet').dblclick()
+  await button(page, '加入模糊单词').click()
   await expect(button(page, '撤销')).toBeVisible()
   await button(page, '点击查看释义').click()
   await button(page, '下一个').click()
@@ -245,7 +266,7 @@ test('末词加入可撤销，目标达成后继续背诵，回看保持统计',
   await button(page, '上一个单词').click()
   await expect(word(page)).toHaveText('cancel')
   await button(page, '下一个').click()
-  await button(page, '再学 10 个').click()
+  await button(page, '再学 10 词').click()
   await expect(word(page)).toHaveText('explosive')
   await button(page, '上一个单词').click()
   await expect(word(page)).toHaveText('cancel')
@@ -302,6 +323,7 @@ test('限时学习只计算前台学习时间，到点后可继续', async ({ pa
 test('第二次按下在判定期内时，即使抬手较慢也不短暂揭晓', async ({ page }) => {
   await page.goto('/')
   await firstCard(page)
+  await enableDoubleTap(page)
   await page.mouse.click(320, 240)
   await page.waitForTimeout(92)
   await page.mouse.down()
@@ -317,7 +339,11 @@ test('第二次按下在判定期内时，即使抬手较慢也不短暂揭晓',
 test('禁用双击时连续点击直接切换，动态效果响应系统设置', async ({ page }) => {
   await page.goto('/')
   await firstCard(page)
+  await enableDoubleTap(page)
+  await page.reload()
+  await expect(word(page)).toHaveText('cancel')
   await button(page, '背词设置').click()
+  await expect(page.getByLabel('双击加入模糊单词')).toBeChecked()
   await page.getByLabel('双击加入模糊单词').uncheck()
   await button(page, '关闭弹窗').click()
   await page.locator('#sheet').dblclick()

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { Download, RotateCcw, Upload } from 'lucide-preact'
 import { decode, maxBytes } from '../data/backup'
 import { compactBackup, portable } from '../data/library'
+import { syncSessionDay } from '../learning/session'
 import { dateKey, type Progress } from '../data/model'
 import { books } from '../data/catalog'
 import { android } from '../platform/storage'
@@ -66,6 +67,7 @@ export function Backup() {
     setLoading(true)
     try {
       const copy: Progress = JSON.parse(JSON.stringify(source.progress))
+      syncSessionDay(copy)
       await compactBackup(copy)
       if (input.current?.isConnected) await importProgress(copy, source.undo)
     } catch (e) {

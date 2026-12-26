@@ -101,7 +101,9 @@ export async function compactBackup(progress: Progress) {
   entries.forEach(({ key, record }, i) => {
     if (words[i].key === key) record.word = storedWord(key, words[i].word)
   })
-  if (progress.session) await hydrate(progress.session.items)
+  for (const group of [progress.session, ...Object.values(progress.paused ?? {})]) {
+    if (group) await hydrate(group.items)
+  }
 }
 
 const irregular: Record<string, string> = {

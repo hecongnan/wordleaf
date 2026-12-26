@@ -3,12 +3,15 @@ import { books } from '../data/catalog'
 import {
   dateKey,
   normalize,
+  sessionKind,
+  sessionKinds,
   wordId,
   type Due,
   type Entry,
   type Mode,
   type Progress,
   type Session,
+  type SessionKind,
   type StudyItem,
   type Word,
 } from '../data/model'
@@ -52,46 +55,99 @@ function legacyDay(st: Progress, session: Session) {
 }
 
 export function syncSessionDay(st: Progress, now = new Date()) {
-  const session = st.session
-  if (!session) return false
+  if (!st.session && !st.paused) return false
   const today = dateKey(now)
-  if (session.day === today) return false
-  if ((session.day ?? legacyDay(st, session) ?? today) === today) session.day = today
-  else delete st.session
-  return true
+  let changed = false
+  function expired(s: Session) {
+    if (s.day === today) return false
+    changed = true
+    if ((s.day ?? legacyDay(st, s) ?? today) !== today) return true
+    s.day = today
+    return false
+  }
+  if (st.session && expired(st.session)) delete st.session
+  if (st.paused) {
+    for (const kind of sessionKinds) {
+      const s = st.paused[kind]
+      if (s && expired(s)) delete st.paused[kind]
+    }
+    if (changed && !Object.keys(st.paused).length) delete st.paused
+  }
+  return changed
 }
 
-function activeSession(st: Progress, today: string) {
-  const s = st.session
+export function sessionFor(st: Progress, kind: SessionKind, today = dateKey()) {
+  const s = st.session && sessionKind(st.session) === kind ? st.session : st.paused?.[kind]
   if (s && (!s.day || s.day === today) && s.completed < s.items.length) return s
+}
+
+export function learningPlan(st: Progress, options: StartOptions, day: string) {
+  if (options.minutes) return 'timed'
+  return options.count || st.days[day] >= st.goal ? 'extra' : 'daily'
+}
+
+// Move a group only after its words have loaded. Failed loads leave the old card intact.
+export function activateSession(st: Progress, session: Session, restart = false) {
+  const active = st.session
+  const kind = sessionKind(session)
+  if (active && active.completed < active.items.length && sessionKind(active) !== kind) {
+    st.paused ??= {}
+    st.paused[sessionKind(active)] = active
+  }
+  if (st.paused) {
+    delete st.paused[kind]
+    if (restart) {
+      for (const key of sessionKinds) {
+        const s = st.paused[key]
+        if (s?.mode === 'learn' && s.book === session.book) delete st.paused[key]
+      }
+    }
+    if (!Object.keys(st.paused).length) delete st.paused
+  }
+  if (session.mode === 'learn') {
+    // A one-off timed exercise in a different book must not replace today's book.
+    if (kind !== 'timed' || !st.chosen) st.selected = session.book
+    st.chosen = true
+    if (restart) st.cursor[session.book] = 0
+  }
+  st.session = session
+}
+
+export function dailyRemaining(st: Progress, now = new Date(), book = st.selected) {
+  const left = st.goal - (st.days[dateKey(now)] || 0)
+  return Math.max(0, Math.min(left, books[book].total - (st.cursor[book] || 0)))
 }
 
 export function bookActionLabel(st: Progress, book: number, now: Date) {
   if (st.cursor[book] >= books[book].total) return '重新学习'
   const today = dateKey(now)
-  const active = activeSession(st, today)
   const started =
-    (active?.mode === 'learn' && active.book === book) || (book === st.selected && st.days[today] > 0)
+    sessionFor(st, 'daily', today)?.book === book || (book === st.selected && st.days[today] > 0)
   return started ? '继续学习' : '开始学习'
 }
+
+export type NextAction = 'learn' | 'resume' | 'books' | 'review' | 'extra'
 
 export function nextAction(
   st: Progress,
   now = new Date(),
   due = Object.values(st.due).filter((item) => item.at <= +now).length,
-) {
+): { action: NextAction; label: string } {
   const today = dateKey(now)
-  const active = activeSession(st, today)
-  if (active?.mode === 'learn') return { action: 'resume', label: '继续学习' }
-
-  const cursor = st.cursor[st.selected] || 0
-  const remaining = books[st.selected].total - cursor
-  const done = st.days[today] || 0
-  if (st.chosen && remaining > 0 && done < st.goal)
-    return { action: 'learn', label: done ? '继续学习' : '开始学习' }
-
-  if (active) return { action: 'resume', label: '继续复习' }
+  const active = st.session
+  if (st.chosen && dailyRemaining(st, now)) {
+    const daily = sessionFor(st, 'daily', today)
+    const action = daily && daily === active && daily.book === st.selected ? 'resume' : 'learn'
+    return { action, label: bookActionLabel(st, st.selected, now) }
+  }
+  if (active && active.mode !== 'learn' && sessionFor(st, active.mode, today))
+    return { action: 'resume', label: '继续复习' }
   if (!st.chosen) return { action: 'books', label: '选择词书' }
+  const remaining = books[st.selected].total - (st.cursor[st.selected] || 0)
+  const extra = sessionFor(st, 'extra', today)
+  if (extra && extra.book === st.selected && remaining)
+    return { action: extra === active ? 'resume' : 'extra', label: '继续学习' }
+  if (sessionFor(st, 'review', today)) return { action: 'review', label: '继续复习' }
   if (due) return { action: 'review', label: '复习 ' + Math.min(due, 20) + ' 词' }
   if (remaining <= 0) return { action: 'books', label: '选择下一本' }
   return { action: 'extra', label: '再学 ' + Math.min(10, remaining) + ' 词' }
@@ -109,8 +165,29 @@ async function prepare(items: StudyItem[]) {
   }
 }
 
-export async function resume(session: Session) {
-  if (session.mode === 'learn') await loadBook(session.book)
+function newWord(book: number, index: number, word: Word): StudyItem {
+  return { key: book + '-' + index, word: { name: word.name }, kind: 'learn' }
+}
+
+// A goal change or work in a different book affects only the unfinished tail.
+export function alignDaily(st: Progress, s: Session, words: Word[], now = new Date()) {
+  if (s.mode !== 'learn' || s.plan !== 'daily' || s.completed === s.items.length) return
+  const start = st.cursor[s.book] || 0
+  const count = dailyRemaining(st, now, s.book)
+  if (!count) return
+  const end = s.completed + count
+  if (s.items.length > end) s.items.length = end
+  for (let i = s.items.length; i < end; i++) {
+    const index = start + i - s.completed
+    s.items.push(newWord(s.book, index, words[index]))
+  }
+}
+
+export async function resume(st: Progress, session: Session) {
+  if (session.mode === 'learn') {
+    const { words } = await loadBook(session.book)
+    alignDaily(st, session, words)
+  }
   await prepare(session.items)
 }
 
@@ -152,7 +229,7 @@ export async function startSession(
         return id !== book || n < start || n >= end
       })
       for (let i = start; i < end; i++) {
-        items.push({ key: book + '-' + i, word: { name: words[i].name }, kind: 'learn' })
+        items.push(newWord(book, i, words[i]))
         if ((i - start + 1) % 2 === 0 && distinct.length) items.push(distinct.shift()!)
       }
       items.push(...distinct)
@@ -163,6 +240,7 @@ export async function startSession(
   await prepare(items)
   return {
     mode,
+    plan: mode === 'learn' ? learningPlan(st, options, day) : undefined,
     day,
     book,
     items,
@@ -201,7 +279,37 @@ export function reviewTarget(st: Progress, item: StudyItem) {
 
 const pendingMarks = new WeakMap<StudyItem, { key: string; normal: Due; short: Due }>()
 
+// Timed groups can contain both new words and reviews. Consume an overlapping
+// card only once, without touching the other group's clock or completed history.
+function reconcilePaused(st: Progress, item: StudyItem) {
+  const paused = st.paused
+  if (!paused) return
+  for (const kind of sessionKinds) {
+    const s = paused[kind]
+    if (!s || s.mode === 'fuzzy') continue
+    const i = s.items.findIndex(
+      (e, n) =>
+        n >= s.completed &&
+        e.key === item.key &&
+        normalize(e.word.name) === normalize(item.word.name) &&
+        (e.kind === 'review' || item.kind === 'learn'),
+    )
+    if (i < 0) continue
+    if (s.items[i].marked) item.marked = true
+    if (i === s.position) s.revealed = false
+    if (kind === 'daily' && i === s.completed && s.items[i].kind === 'learn') {
+      if (s.position === s.completed) s.position++
+      s.completed++
+    } else {
+      s.items.splice(i, 1)
+    }
+    if (s.completed === s.items.length) delete paused[kind]
+  }
+  if (!Object.keys(paused).length) delete st.paused
+}
+
 function record(st: Progress, s: Session, item: StudyItem, now: number, grade?: Grade) {
+  reconcilePaused(st, item)
   const { key, prior, occupied } = reviewTarget(st, item)
   if (!occupied) {
     const normal = schedule(item, prior, now, grade)
@@ -262,24 +370,34 @@ export function addMark(st: Progress, entry: Entry, item?: StudyItem, now = Date
 
 // Keep reviewed history, but don't show deleted bookmarks when a paused set resumes.
 export function pruneFuzzySession(st: Progress) {
-  const s = st.session
-  if (s?.mode !== 'fuzzy') return
+  const s = st.session?.mode === 'fuzzy' ? st.session : st.paused?.fuzzy
+  if (!s) return
   const items = s.items.filter((e, i) => i < s.completed || st.fuzzy[wordId(e.key, e.word.name)])
   if (items.length === s.items.length) return
-  if (items.length === s.completed) delete st.session
-  else st.session = { ...s, items, revealed: s.revealed && s.items[s.position] === items[s.position] }
+  const next =
+    items.length === s.completed
+      ? undefined
+      : { ...s, items, revealed: s.revealed && s.items[s.position] === items[s.position] }
+  if (s === st.session) st.session = next
+  else if (st.paused) {
+    if (next) st.paused.fuzzy = next
+    else delete st.paused.fuzzy
+  }
 }
 
 export function removeMarks(st: Progress, ids: string[], inStudy = false) {
-  const paused = st.session
+  const active = st.session?.mode === 'fuzzy'
+  const paused = active ? st.session : st.paused?.fuzzy
   const order = Object.keys(st.fuzzy)
   const removed = ids.filter((id) => st.fuzzy[id]).map((id) => [id, st.fuzzy[id]] as const)
   const keys = new Set(ids)
-  const marked = st.session?.items.filter((e) => e.marked && keys.has(wordId(e.key, e.word.name))) ?? []
+  const marked = [st.session, ...Object.values(st.paused ?? {})].flatMap(
+    (s) => s?.items.filter((e) => e.marked && keys.has(wordId(e.key, e.word.name))) ?? [],
+  )
   for (const [id] of removed) delete st.fuzzy[id]
   marked.forEach((e) => delete e.marked)
-  if (!inStudy) pruneFuzzySession(st)
-  const after = st.session
+  if (!inStudy || !active) pruneFuzzySession(st)
+  const after = active ? st.session : st.paused?.fuzzy
   return (current = st) => {
     // Imported marks can share a timestamp. Restore the previous tie order and
     // preserve any newer marks, including a word added again before undo.
@@ -290,7 +408,10 @@ export function removeMarks(st: Progress, ids: string[], inStudy = false) {
       if (mark) restored[id] = mark
     }
     current.fuzzy = { ...restored, ...current.fuzzy }
-    if (paused && paused !== after && current.session === after) current.session = paused
+    if (paused && paused !== after) {
+      if (active && current.session === after) current.session = paused
+      if (!active && current.paused && current.paused.fuzzy === after) current.paused.fuzzy = paused
+    }
     marked.forEach((e) => {
       e.marked = true
     })

@@ -16,7 +16,7 @@ import { dateKey, type Entry } from '../data/model'
 import { loadBook } from '../data/library'
 import { definitionRows } from '../data/dictionary'
 import { nextAction } from '../learning/session'
-import { busy, launch, navigate, panel, progress, tick } from '../store'
+import { busy, navigate, panel, progress, startNext, tick } from '../store'
 import { Cover, More, Sound } from '../ui/shared'
 import { period, Scenery } from '../ui/layout'
 import { motion } from '../ui/motion'
@@ -190,13 +190,6 @@ export function Home() {
   const due = Object.values(st.due).filter((d) => d.at <= +now).length
   const { action, label } = nextAction(st, now, due)
   const learned = st.days[day] || 0
-  function start() {
-    if (panel.peek()) return
-    if (action === 'books') navigate('books')
-    else if (action === 'resume') void launch()
-    else if (action === 'review') void launch({ mode: 'review' })
-    else void launch({ mode: 'learn', count: action === 'extra' ? 10 : undefined })
-  }
   return (
     <main class="home">
       <section class="hero">
@@ -248,7 +241,7 @@ export function Home() {
                 class="primary launch"
                 data-act={action}
                 disabled={busy.value}
-                onClick={start}
+                onClick={() => startNext(action)}
                 onPointerDown={beginHold}
                 onPointerUp={cancelHold}
                 onPointerCancel={cancelHold}

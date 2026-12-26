@@ -11,11 +11,10 @@ import {
   X,
 } from 'lucide-preact'
 import type { Grade } from 'ts-fsrs'
-import { books } from '../data/catalog'
 import { dateKey, wordId, type Progress, type Session } from '../data/model'
 import { resolveEntry } from '../data/library'
 import { preview, ratings } from '../learning/schedule'
-import { reviewTarget } from '../learning/session'
+import { dailyRemaining, nextAction, reviewTarget } from '../learning/session'
 import { Definition, phonetic } from '../ui/Definition'
 import { useCardGestures } from '../ui/gestures'
 import { depart, leaves, motion } from '../ui/motion'
@@ -30,6 +29,7 @@ import {
   page,
   panel,
   progress,
+  startNext,
   step,
   toggleMark,
   transition,
@@ -46,9 +46,8 @@ function Summary({ s, st }: { s: Session; st: Progress }) {
   const learned = s.items.filter((e) => e.kind === 'learn').length
   const reviewed = s.items.filter((e) => e.kind === 'fuzzy' || e.kind === 'review').length
   const marked = s.items.filter((e) => e.kind !== 'past' && st.fuzzy[wordId(e.key, e.word.name)])
-  const remaining = books[st.selected].total - (st.cursor[st.selected] || 0)
-  const moreReview = Object.values(st.due).filter((d) => d.at <= Date.now()).length
-  const canReview = s.mode === 'review' && moreReview > 0
+  const now = new Date()
+  const { action, label } = nextAction(st, now)
   return (
     <div class="summary">
       <div ref={host} class="celebrate" aria-hidden="true" />
@@ -70,19 +69,11 @@ function Summary({ s, st }: { s: Session; st: Progress }) {
       </div>
       <Week />
       <div class="stack">
-        {canReview ? (
-          <button class="primary" onClick={() => launch({ mode: 'review' })}>
-            继续复习 {Math.min(20, moreReview)} 词
-          </button>
-        ) : remaining > 0 ? (
-          <button class="primary" onClick={() => launch({ mode: 'learn', count: 10 })}>
-            再学 {Math.min(10, remaining)} 个 <ArrowRight size={18} />
-          </button>
-        ) : (
-          <button class="primary" onClick={() => navigate('books', true)}>
-            选择下一本
-          </button>
-        )}
+        <button class="primary" disabled={busy.value} onClick={() => startNext(action)}>
+          {label}
+          {action === 'learn' && ' · 还剩 ' + dailyRemaining(st, now) + ' 词'}
+          <ArrowRight size={18} />
+        </button>
         {!!marked.length && (
           <button
             class="secondary"
@@ -120,8 +111,11 @@ export function Study() {
   const marked = entry && !!st.fuzzy[wordId(entry.key, entry.word.name)]
   const past = s.items.findIndex((e) => e.kind !== 'past')
   const history = Math.max(0, past)
-  const count = s.items.length - history
-  const position = Math.min(count, s.position - history + 1)
+  const completed = s.completed - history
+  // A timed group or another book can already have contributed to today's goal.
+  const offset = s.plan === 'daily' && s.day ? Math.max(0, (st.days[s.day] || 0) - completed) : 0
+  const count = offset + s.items.length - history
+  const position = s.position < history ? 0 : Math.min(count, offset + s.position - history + 1)
   const canGoBack = s.position > 0 || s.start > 0
   const sheet = useRef<HTMLElement>(null)
   const outgoing = useRef<HTMLDivElement>(null)
@@ -261,9 +255,9 @@ export function Study() {
       </header>
       <progress
         class="study-progress"
-        value={Math.max(0, s.completed - history)}
+        value={offset + completed}
         max={count}
-        aria-label="本组学习进度"
+        aria-label={s.plan === 'daily' ? '今日学习进度' : '本组学习进度'}
       />
       {entry ? (
         <section id="sheet" ref={sheet} tabIndex={-1} {...gestures} aria-label="单词卡">

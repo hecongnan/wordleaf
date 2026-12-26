@@ -51,7 +51,7 @@ export const preferences = z.object({
   scene: z.enum(['auto', 'dawn', 'day', 'dusk', 'night']).default('auto'),
   motion: z.enum(['full', 'simple', 'off']).default('full'),
   precise: z.boolean().default(false),
-  doubleTap: z.boolean().default(true),
+  doubleTap: z.boolean().default(false),
   phonetic: z.boolean().default(false),
   autoSpeak: z.boolean().default(false),
   accent: z.enum(['US', 'GB']).default('US'),
@@ -69,6 +69,7 @@ export type StudyItem = z.infer<typeof item>
 export const sessionSchema = z
   .object({
     mode: z.enum(['learn', 'review', 'fuzzy']),
+    plan: z.enum(['daily', 'timed', 'extra']).optional(),
     day: z.iso.date().optional(),
     book: bookIndex,
     items: z.array(item).min(1).max(100000),
@@ -81,6 +82,7 @@ export const sessionSchema = z
   })
   .refine(
     (s) =>
+      (!s.plan || (s.mode === 'learn' && (!s.targetMinutes || s.plan === 'timed'))) &&
       s.position <= s.completed &&
       s.completed <= s.items.length &&
       s.start <= books[s.book].total &&
@@ -88,6 +90,13 @@ export const sessionSchema = z
   )
 export type Session = z.infer<typeof sessionSchema>
 export type Mode = Session['mode']
+export const sessionKinds = ['daily', 'timed', 'extra', 'review', 'fuzzy'] as const
+export type SessionKind = (typeof sessionKinds)[number]
+export function sessionKind(s: Session): SessionKind {
+  if (s.mode !== 'learn') return s.mode
+  // Older groups only recorded the length of the countdown.
+  return s.targetMinutes ? 'timed' : (s.plan ?? 'daily')
+}
 export type Daily = { reviews: number; seconds: number }
 export interface Progress {
   schema: 3
@@ -105,6 +114,7 @@ export interface Progress {
   marks: Record<string, number>
   settings: Preferences
   session?: Session
+  paused?: Partial<Record<SessionKind, Session>>
 }
 export function emptyProgress(): Progress {
   return {

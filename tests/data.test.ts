@@ -5,7 +5,7 @@ import { database, ProgressStore } from '../web/src/platform/storage'
 import { checkedSize, clean, decode, encode, maxBytes } from '../web/src/data/backup'
 import { books } from '../web/src/data/catalog'
 import migration from '../web/src/data/migration.json'
-import { emptyProgress, normalize, wordId, type Word } from '../web/src/data/model'
+import { dateKey, emptyProgress, normalize, wordId, type Word } from '../web/src/data/model'
 import {
   definitionRows,
   parseOnlineEntry,
@@ -180,6 +180,36 @@ test('an invalid mirror cannot displace a healthy Android record', async () => {
   const progress = await new ProgressStore(native, store).load()
   expect(progress.selected).toBe(0)
   expect(JSON.parse(store.getItem('wordleaf1')!).selected).toBe(0)
+})
+test('instant taps are the default and existing gesture choices survive upgrades and backups', () => {
+  expect(emptyProgress().settings.doubleTap).toBe(false)
+  for (const doubleTap of [true, false]) {
+    const migrated = clean({ ...base, settings: { doubleTap } })
+    expect(decode(encode(migrated)).progress.settings.doubleTap).toBe(doubleTap)
+  }
+})
+test('only a matching old snapshot can date an undated first card', async () => {
+  const created = Date.now() - 2 * 86400000
+  const data = {
+    ...emptyProgress(),
+    revision: 12,
+    chosen: true,
+    session: {
+      mode: 'learn',
+      book: 0,
+      start: 0,
+      elapsed: 0,
+      completed: 0,
+      position: 0,
+      revealed: true,
+      items: [{ key: '0-0', kind: 'learn', word: { name: 'cancel' } }],
+    },
+  }
+  await database.snapshots.put({ key: 'active', revision: 12, created, text: JSON.stringify(data) })
+  const old = await new ProgressStore(undefined, local(data)).load()
+  expect(old.session?.day).toBe(dateKey(new Date(created)))
+  const newer = await new ProgressStore(undefined, local({ ...data, revision: 13 })).load()
+  expect(newer.session?.day).toBeUndefined()
 })
 test('native save failure preserves the mirror, including a rejected import', async () => {
   const data = local(base)

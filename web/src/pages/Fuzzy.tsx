@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks'
 import { ArrowRight, Trash2 } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { bookOf, isOnline } from '../data/model'
+import { sessionFor } from '../learning/session'
 import { busy, launch, navigate, progress, remove } from '../store'
 import { EntryList } from '../ui/EntryList'
 import { Empty, Heading } from '../ui/shared'
@@ -49,12 +50,7 @@ export function Fuzzy() {
     setManaging(false)
     setSelection(new Set())
   }
-  const action =
-    st.session?.mode === 'fuzzy' &&
-    !managing &&
-    !filter &&
-    source === 'all' &&
-    st.session.completed < st.session.items.length
+  const action = !managing && !filter && source === 'all' && sessionFor(st, 'fuzzy')
   return (
     <main class="content narrow">
       <Heading
@@ -70,7 +66,7 @@ export function Fuzzy() {
       </Heading>
       {marks.length === 0 ? (
         <Empty title="还没有模糊单词">
-          <p>背词时双击词卡，或点书签标记想再练习的词。</p>
+          <p>背词时点书签标记想再练习的词，也可以在背词设置中开启双击标记。</p>
           <button class="primary" onClick={() => navigate('home')}>
             去学习 <ArrowRight size={18} />
           </button>
@@ -130,7 +126,7 @@ export function Fuzzy() {
               <button
                 class="primary"
                 disabled={!active.length || busy.value}
-                onClick={() => launch(action ? undefined : { mode: 'fuzzy', ids: active })}
+                onClick={() => launch(action ? { resume: 'fuzzy' } : { mode: 'fuzzy', ids: active })}
               >
                 {action ? '继续复习' : managing ? '复习所选' : '专项复习'} <ArrowRight size={16} />
               </button>

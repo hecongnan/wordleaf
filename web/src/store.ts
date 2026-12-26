@@ -2,26 +2,34 @@ import { batch, signal } from '@preact/signals'
 import type { Grade } from 'ts-fsrs'
 import { books } from './data/catalog'
 import {
+  dateKey,
   emptyProgress,
   type Progress,
   type Preferences,
   type Entry,
   type StudyItem,
+  type SessionKind,
   wordId,
 } from './data/model'
 import { loadBook } from './data/library'
 import { ProgressStore, android } from './platform/storage'
 import { speak, stopSpeaking } from './platform/audio'
 import {
+  activateSession,
   addMark,
   advance,
+  alignDaily,
   dayStats,
+  learningPlan,
+  nextAction,
   previous,
   pruneFuzzySession,
   removeMarks,
   resume,
+  sessionFor,
   startSession,
   syncSessionDay,
+  type NextAction,
   type StartOptions,
 } from './learning/session'
 import { setupSchedule } from './learning/schedule'
@@ -132,6 +140,31 @@ export function configure(settings: Partial<Preferences>) {
   Object.assign(progress.peek().settings, settings)
   changed(true)
 }
+
+export async function changeGoal(goal: number) {
+  if (busy.peek()) return
+  expireSession()
+  const st = progress.peek()
+  const daily = sessionFor(st, 'daily')
+  const studying = daily && daily === st.session && page.peek() === 'study'
+  // Study already has this book in memory. On the home screen wait until resume.
+  const words = studying ? (await loadBook(daily.book)).words : undefined
+  if (st !== progress.peek()) return
+  st.goal = goal
+  const reached = (st.days[dateKey()] || 0) >= goal
+  if (daily && reached) {
+    if (daily === st.session) delete st.session
+    else if (st.paused) delete st.paused.daily
+  } else if (daily) {
+    if (!daily.plan && daily.items.every((e) => e.kind === 'learn' || e.kind === 'past'))
+      daily.plan = 'daily'
+    if (words) alignDaily(st, daily, words)
+  }
+  changed(true)
+  panel.value = null
+  if (studying && reached) navigate('home', true)
+  notify(reached ? '今日目标已达成' : '每日目标已设为 ' + goal + ' 词')
+}
 export async function importProgress(next: Progress, undo = false) {
   if (busy.peek()) return
   busy.value = true
@@ -159,8 +192,9 @@ export const secondsLeft = signal(0)
 
 function expireSession(now = new Date()) {
   const st = progress.peek()
+  const before = st.session
   if (!syncSessionDay(st, now)) return false
-  const expired = !st.session
+  const expired = !!before && !st.session
   changed()
   if (expired) {
     activeSince = 0
@@ -195,6 +229,7 @@ export function studyClock() {
   if (!s.targetMinutes) return
   secondsLeft.value = Math.max(0, s.targetMinutes * 60 - s.elapsed)
   if (!secondsLeft.value) {
+    s.plan = 'timed'
     delete s.targetMinutes
     activeSince = 0
     changed(true)
@@ -230,7 +265,7 @@ function showPage(target: Page) {
     if (trackTime()) changed()
     const st = progress.peek()
     const before = st.session
-    pruneFuzzySession(st)
+    if (before?.mode === 'fuzzy') pruneFuzzySession(st)
     if (before !== st.session) changed()
     activeSince = 0
     save()
@@ -273,39 +308,56 @@ function back() {
   return false
 }
 
-export async function launch(options?: StartOptions, confirmed = false) {
+export function startNext(action: NextAction) {
+  if (panel.peek() || busy.peek()) return
+  // A backgrounded WebView may receive the first tap before its midnight timer.
+  if (dateKey(new Date(tick.peek())) !== dateKey()) {
+    refreshTime()
+    action = nextAction(progress.peek()).action
+  }
+  if (action === 'books') navigate('books', page.peek() === 'study')
+  else if (action === 'resume') void launch()
+  else if (action === 'review') void launch({ mode: 'review' })
+  else void launch({ mode: 'learn', count: action === 'extra' ? 10 : undefined })
+}
+
+export async function launch(request?: StartOptions | { resume: SessionKind }, confirmed = false) {
   if (busy.peek()) return
   const prior = progress.peek().session
-  if (expireSession() && !options && prior) {
+  if (expireSession() && !request && prior) {
     if (prior.mode !== 'learn') return
-    options = { mode: 'learn' }
+    request = { mode: 'learn' }
   }
   const st = progress.peek()
-  const active = st.session
-  if (active && active.completed < active.items.length && options && !confirmed) {
-    const same = active.mode === options.mode && active.book === (options.book ?? st.selected)
-    if (same && !options.minutes && !options.ids && !options.restart && !options.count)
-      options = undefined
-    else {
-      panel.value = { replace: options }
+  let session = st.session
+  let restart = false
+  const today = dateKey()
+  if (request && 'resume' in request) session = sessionFor(st, request.resume, today)
+  else if (request) {
+    const kind = request.mode === 'learn' ? learningPlan(st, request, today) : request.mode
+    const existing = sessionFor(st, kind, today)
+    const sameBook = request.mode !== 'learn' || existing?.book === (request.book ?? st.selected)
+    restart = !!request.restart
+    const replace = !sameBook || restart || !!request.minutes || !!request.ids
+    if (existing && replace && !confirmed) {
+      panel.value = { replace: request }
       return
     }
+    session = replace ? undefined : existing
   }
   busy.value = true
   try {
-    if (options) {
-      const session = await startSession(st, options)
-      if (st !== progress.peek()) return
-      if (options.mode === 'learn') {
-        st.selected = session.book
-        st.chosen = true
-        if (options.restart) st.cursor[session.book] = 0
-      }
-      st.session = session
-    } else if (active) await resume(active)
+    if (session) await resume(st, session)
+    else if (request && 'mode' in request) session = await startSession(st, request)
     else return
-    if (st !== progress.peek() || expireSession()) return
+    if (st !== progress.peek()) return
+    if (dateKey() !== today) {
+      refreshTime()
+      return
+    }
+    activateSession(st, session, restart)
     activeSince = Date.now()
+    secondsLeft.value = Math.max(0, (session.targetMinutes ?? 0) * 60 - session.elapsed)
     transition.value = 'enter'
     changed()
     navigate('study', page.peek() === 'study')
@@ -406,7 +458,7 @@ export async function initialize() {
   })
   if (readPage() === 'study' && st.session) {
     try {
-      await resume(st.session)
+      await resume(st, st.session)
       if (expireSession() || !st.session) navigate('home', true)
       else {
         activeSince = Date.now()

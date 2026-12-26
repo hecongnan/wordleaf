@@ -2,12 +2,14 @@ import { beforeAll, expect, test } from 'vitest'
 import { Rating } from 'ts-fsrs'
 import { dateKey, emptyProgress, type Progress, type StudyItem } from '../web/src/data/model'
 import {
+  activateSession,
   addMark,
   advance,
   estimatedCount,
   nextAction,
   previous,
   removeMarks,
+  sessionFor,
   syncSessionDay,
 } from '../web/src/learning/session'
 import { plan, preview, recallEstimate, schedule, setupSchedule } from '../web/src/learning/schedule'
@@ -81,6 +83,82 @@ test('older sessions use completed cards or activity dates and keep same-day wor
   syncSessionDay(st, tomorrow)
   expect(st.session).toBeUndefined()
 })
+test('an undated group with no usable timestamps is dated once and expires at midnight', () => {
+  const st = fixture()
+  st.session.revealed = true
+  syncSessionDay(st, new Date(now))
+  expect(st.session).toMatchObject({ day: '2026-12-31', revealed: true })
+  syncSessionDay(st, new Date(now + 15000))
+  expect(st.session).toBeUndefined()
+})
+test('dated groups from 2.0.1 distinguish daily targets from extra and timed work', () => {
+  const st: Progress = fixture()
+  st.goal = 2
+  const day = dateKey(new Date(now))
+  st.session!.day = day
+  expect(decode(encode(st)).progress.session?.plan).toBe('daily')
+  st.days[day] = 2
+  expect(decode(encode(st)).progress.session?.plan).toBe('extra')
+  st.session!.targetMinutes = 2
+  expect(sessionFor(decode(encode(st)).progress, 'timed', day)?.targetMinutes).toBe(2)
+})
+test('daily, timed and review positions survive a backup and expire together', () => {
+  const st: Progress = fixture()
+  const daily = st.session!
+  daily.plan = 'daily'
+  daily.day = dateKey(new Date(now))
+  daily.revealed = true
+  const timed = { ...fixture().session, day: daily.day, targetMinutes: 2, elapsed: 42 }
+  activateSession(st, timed)
+  activateSession(st, {
+    ...fixture().session,
+    day: daily.day,
+    mode: 'review',
+    items: [{ ...second, kind: 'review' }],
+  })
+  const copy = decode(encode(st)).progress
+  expect(copy.session?.mode).toBe('review')
+  expect(sessionFor(copy, 'timed', daily.day)).toMatchObject({ elapsed: 42, targetMinutes: 2 })
+  expect(sessionFor(copy, 'daily', daily.day)?.revealed).toBe(true)
+  expect(nextAction(copy, new Date(now)).label).toBe('继续学习')
+  activateSession(copy, copy.paused!.daily!)
+  expect(copy.paused?.daily).toBeUndefined()
+  expect(copy.paused?.review?.items[0].key).toBe(second.key)
+  expect(syncSessionDay(copy, new Date(now + 15000))).toBe(true)
+  expect(copy.paused).toBeUndefined()
+  expect(copy.session).toBeUndefined()
+})
+test('a review done inside a timed group is removed from a paused review exactly once', () => {
+  const st: Progress = fixture()
+  const review = st.session!
+  review.mode = 'review'
+  for (const e of review.items) e.kind = 'review'
+  review.revealed = true
+  st.due[first.key] = { word: first.word, at: now - 1, interval: 2 }
+  const timed = { ...fixture().session, targetMinutes: 2 }
+  timed.items[0].kind = 'review'
+  activateSession(st, timed)
+  finishWord(st)
+  expect(review.items.map((item) => item.key)).toEqual([second.key])
+  expect(review.revealed).toBe(false)
+  expect(st.due[first.key].interval).toBe(4)
+  expect(st.days).toEqual({})
+  expect(st.stats['2026-12-31'].reviews).toBe(1)
+})
+test('removing and undoing bookmarks also updates a paused fuzzy group', () => {
+  const st: Progress = fixture()
+  const fuzzy = st.session!
+  fuzzy.mode = 'fuzzy'
+  for (const e of fuzzy.items) e.kind = 'fuzzy'
+  addMark(st, first)
+  addMark(st, second)
+  activateSession(st, fixture().session)
+  const undo = removeMarks(st, ['0:cancel'])
+  expect(st.paused?.fuzzy?.items.map((e) => e.key)).toEqual([second.key])
+  expect(undo()).toBe(true)
+  expect(st.paused?.fuzzy).toBe(fuzzy)
+  expect(st.session?.mode).toBe('learn')
+})
 test('double tap marking and undo do not reveal or advance a fresh word', () => {
   const st = fixture()
   const undo = addMark(st, first, st.session.items[0])!
@@ -90,6 +168,24 @@ test('double tap marking and undo do not reveal or advance a fresh word', () => 
   finishWord(st)
   expect(st.due[first.key].interval).toBe(1)
   expect(st.marks).toEqual({})
+})
+test('marking in daily and completing in timed schedules one short review, without a second credit', () => {
+  const st: Progress = fixture()
+  const daily = st.session!
+  daily.plan = 'daily'
+  daily.revealed = true
+  addMark(st, first, daily.items[0], now)
+  activateSession(st, { ...fixture().session, targetMinutes: 2 })
+  finishWord(st)
+  expect(st.due[first.key].at).toBe(now + 60000)
+  activateSession(st, daily)
+  expect(daily.position).toBe(1)
+  expect(daily.revealed).toBe(false)
+  expect(previous(daily)).toBe(true)
+  expect(advance(st, undefined, now + 10000)).toBe('revisited')
+  expect(st.due[first.key].at).toBe(now + 60000)
+  expect(st.days['2026-12-31']).toBe(1)
+  expect(st.cursor[0]).toBe(1)
 })
 test('undo after advancing a new word restores the normal schedule without rolling back progress', () => {
   const st = fixture()

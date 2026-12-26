@@ -3,6 +3,7 @@ import { ArrowRight, ChevronDown } from 'lucide-preact'
 import { dateKey, type Progress } from '../data/model'
 import { books } from '../data/catalog'
 import { plan } from '../learning/schedule'
+import { sessionFor } from '../learning/session'
 import { busy, launch, navigate, panel, progress, tick } from '../store'
 import { EntryList } from '../ui/EntryList'
 import { Empty, Heading } from '../ui/shared'
@@ -20,7 +21,7 @@ export function Review() {
   const { groups, next } = plan(st.due, new Date(tick.value))
   const due = groups[0].length
   const [expanded, setExpanded] = useState([true, false, false, false])
-  const resume = st.session?.mode === 'review' && st.session.completed < st.session.items.length
+  const resume = sessionFor(st, 'review')
   return (
     <main class="content narrow">
       <Heading>复习计划</Heading>

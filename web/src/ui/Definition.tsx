@@ -147,7 +147,9 @@ export function WordPanel({
       const due = st.due[entry.key]
       if (mark) mark.word = result
       if (due) due.word = result
-      const pending = st.session?.items.filter((item) => item.key === entry.key) || []
+      const pending = [st.session, ...Object.values(st.paused ?? {})].flatMap(
+        (s) => s?.items.filter((item) => item.key === entry.key) ?? [],
+      )
       pending.forEach((item) => {
         item.word = result
       })

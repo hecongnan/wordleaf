@@ -7,6 +7,8 @@ import {
   normalize,
   onlineQuery,
   preferences,
+  sessionKind,
+  sessionKinds,
   sessionSchema,
   wordId,
   wordSchema,
@@ -179,8 +181,8 @@ export function clean(
   const settings = preferences.safeParse(data.settings ?? {})
   if (settings.success) result.settings = settings.data
   else check(false)
-  if (data.session !== undefined) {
-    const parsed = sessionSchema.safeParse(data.session)
+  function readSession(raw: unknown) {
+    const parsed = sessionSchema.safeParse(raw)
     if (parsed.success) {
       const session = parsed.data
       session.book = index(session.book)
@@ -193,9 +195,45 @@ export function clean(
           if (item.originalKey) item.originalKey = reference(item.originalKey, item.word)
           return item.kind !== 'learn' || (localKey(ref) && ref.startsWith(session.book + '-'))
         })
-      if (check(valid)) result.session = session
+      if (!check(valid)) return
+      // Recover the purpose of a dated 2.0.1 group when its original size
+      // matches the goal. Leave older short or mixed groups intact.
+      if (
+        dataRecord.paused === undefined &&
+        session.mode === 'learn' &&
+        session.day &&
+        !session.plan &&
+        !session.targetMinutes
+      ) {
+        const done = result.days[session.day] || 0
+        const left = session.items.length - session.completed
+        const learned = session.items.filter(
+          (item, i) => i < session.completed && item.kind === 'learn',
+        ).length
+        if (done - learned >= result.goal) session.plan = 'extra'
+        else if (
+          done + left === result.goal &&
+          session.items.every((e) => e.kind === 'learn' || e.kind === 'past')
+        )
+          session.plan = 'daily'
+      }
+      return session
     } else check(false)
   }
+  if (data.session !== undefined) result.session = readSession(data.session)
+  if (object(data.paused)) {
+    for (const kind of sessionKinds) {
+      if (!has(data.paused, kind)) continue
+      const paused = readSession(data.paused[kind])
+      if (!paused || paused.completed === paused.items.length) continue
+      if (
+        !check(sessionKind(paused) === kind && (!result.session || sessionKind(result.session) !== kind))
+      )
+        continue
+      result.paused ??= {}
+      result.paused[kind] = paused
+    }
+  } else if (data.paused !== undefined) check(false)
   return result
 }
 

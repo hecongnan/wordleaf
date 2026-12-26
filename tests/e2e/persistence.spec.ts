@@ -47,8 +47,13 @@ test('1.x 数据迁移，旧词可回看，进度、模糊词、复习、收藏�
   await expect.poll(async () => (await local(page)).saved).toEqual({})
   await button(page, '复习').click()
   await button(page, '开始复习').click()
-  await button(page, '确认开始').click()
   await expect(word(page)).toHaveText('cancel')
+  await expect
+    .poll(async () => {
+      const daily = (await local(page)).paused?.daily
+      return daily?.items[daily.position].word.name
+    })
+    .toBe('explosive')
   await button(page, '点击查看释义').click()
   await button(page, '下一个').click()
   await button(page, '回到首页').click()
@@ -129,7 +134,7 @@ test('未完成组重载直接恢复，Android 的本地桥也会保存并在进
         disk.setItem('native', text)
         return true
       },
-      versionName: () => '2.0.1',
+      versionName: () => '2.0.2',
       speak: () => true,
       exportBackup: () => {},
       checkUpdate: () => {},
