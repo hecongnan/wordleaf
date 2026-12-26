@@ -39,7 +39,11 @@
   background-image: var(--art-night);
 }
 .live {
-  animation: dissolve 0.8s var(--ease);
+  animation: dissolve 0.45s var(--ease);
+}
+#app:has(dialog[open]) .veil,
+#app:has(dialog[open]) .motes i {
+  animation-play-state: paused;
 }
 .veil,
 .motes {

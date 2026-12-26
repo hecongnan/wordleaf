@@ -138,7 +138,7 @@ export function useCardGestures(actions: Gestures) {
     waiting.current = window.setTimeout(() => {
       waiting.current = 0
       if (latest.current.id === actions.id) latest.current.flip()
-    }, 245)
+    }, 200)
   }
   return {
     onPointerDown: down,

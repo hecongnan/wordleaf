@@ -74,7 +74,7 @@
 }
 .volume-object .cover {
   height: 100%;
-  transition: transform 0.54s var(--ease);
+  transition: transform 0.36s var(--ease);
   transform: rotateY(-6deg);
   box-shadow: inset -1px 0 1px #081b222b;
 }
@@ -145,7 +145,7 @@
 .book-info .bound {
   width: 36%;
   transform: none;
-  animation: appear 0.25s var(--ease);
+  animation: appear 0.18s var(--ease);
 }
 .book-info h3 {
   font: 600 1.45rem var(--serif);
@@ -170,7 +170,7 @@
     inset: 0;
     background: linear-gradient(90deg, #0001, transparent 34%), #efeada;
     opacity: 0;
-    animation: dissolve 0.12s 0.12s forwards;
+    animation: dissolve 0.08s 0.08s forwards;
   }
 }
 @media (prefers-reduced-motion: reduce) {

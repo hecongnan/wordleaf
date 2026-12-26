@@ -11,15 +11,16 @@ export function motion() {
   const mode = progress.peek().settings.motion
   return limited && mode === 'full' ? 'simple' : mode
 }
-export function enter(element: Element | null, distance = 10) {
-  if (element && motion() !== 'off') {
-    if (motion() === 'simple') {
-      animate(element, { opacity: [0.5, 1] }, { duration: 0.15 })
+export function enter(element: Element | null, distance = 6) {
+  const mode = motion()
+  if (element && mode !== 'off') {
+    if (mode === 'simple') {
+      animate(element, { opacity: [0.65, 1] }, { duration: 0.1 })
     } else {
       animate(
         element,
-        { opacity: [0.4, 1], transform: ['translateY(' + distance + 'px)', 'none'] },
-        { duration: 0.26, ease: [0.2, 0.74, 0.28, 1] },
+        { opacity: [0.55, 1], transform: ['translateY(' + distance + 'px)', 'none'] },
+        { duration: 0.18, ease: [0.2, 0.74, 0.28, 1] },
       )
     }
   }
@@ -46,7 +47,7 @@ export function touchFeedback(event: PointerEvent) {
         { opacity: 0.16, transform: 'scale(.25)' },
         { opacity: 0, transform: 'scale(1.8)' },
       ],
-      { duration: 315, easing: 'ease-out' },
+      { duration: 200, easing: 'ease-out' },
     ).onfinish = () => spot.remove()
     return
   }
@@ -65,7 +66,7 @@ export function touchFeedback(event: PointerEvent) {
       { opacity: 0.18, transform: 'scale(.2)' },
       { opacity: 0, transform: 'scale(' + scale + ')' },
     ],
-    { duration: 530, easing: 'cubic-bezier(.22,.72,.19,1)' },
+    { duration: 300, easing: 'cubic-bezier(.22,.72,.19,1)' },
   ).onfinish = () => wave.remove()
 }
 

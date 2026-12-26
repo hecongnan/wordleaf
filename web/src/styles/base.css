@@ -181,16 +181,17 @@ button {
   min-height: 44px;
   font-weight: 500;
   transition:
-    color 0.18s,
-    background-color 0.2s,
-    box-shadow 0.25s,
-    transform 0.25s var(--spring);
+    color 0.14s,
+    background-color 0.14s,
+    box-shadow 0.16s,
+    transform 0.16s var(--spring);
 }
 button:disabled {
   opacity: 0.55;
   cursor: default;
 }
 button:active:not(:disabled) {
+  transition-duration: 0.07s;
   transform: scale(0.966);
 }
 :focus-visible {

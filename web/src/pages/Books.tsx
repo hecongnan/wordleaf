@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check } from 'lucide-preact'
 import { books } from '../data/catalog'
-import { busy, chooseBook, panel, progress } from '../store'
+import { bookActionLabel } from '../learning/session'
+import { busy, chooseBook, panel, progress, tick } from '../store'
 import { canSwipe, claimSwipe } from '../ui/gestures'
 import { Cover, Dialog, Heading } from '../ui/shared'
 
@@ -27,7 +28,7 @@ function Volume({ id, shelf }: { id: number; shelf: readonly number[] }) {
           <b>{book.name}</b>
           <span>{book.description}</span>
           <span class="inside-action">
-            {count === book.total ? '重新学习' : count ? '继续学习' : '开始学习'}
+            {bookActionLabel(st, id, new Date(tick.value))}
             <ArrowUpRight size={14} />
           </span>
           <progress value={count} max={book.total} aria-label="学习进度" />
@@ -139,7 +140,7 @@ export function BookInfo({ id, shelf = catalogue }: { id: number; shelf?: readon
         </small>
       </div>
       <button class="primary wide" data-act="learn" disabled={busy.value} onClick={() => chooseBook(id)}>
-        {count === info.total ? '重新学习' : count ? '继续学习' : '开始学习'} <ArrowRight size={18} />
+        {bookActionLabel(progress.value, id, new Date(tick.value))} <ArrowRight size={18} />
       </button>
     </Dialog>
   )

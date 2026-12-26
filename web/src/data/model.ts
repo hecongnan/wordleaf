@@ -69,6 +69,7 @@ export type StudyItem = z.infer<typeof item>
 export const sessionSchema = z
   .object({
     mode: z.enum(['learn', 'review', 'fuzzy']),
+    day: z.iso.date().optional(),
     book: bookIndex,
     items: z.array(item).min(1).max(100000),
     start: count,

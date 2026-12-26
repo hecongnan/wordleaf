@@ -200,10 +200,12 @@ export function clean(
 }
 
 export function checkedSize(text: string) {
+  // UTF-8 uses at most three bytes per UTF-16 code unit. Avoid allocating a
+  // second copy of the whole study history on every ordinary save.
   if (
     typeof text !== 'string' ||
     text.length > maxBytes ||
-    new TextEncoder().encode(text).length > maxBytes
+    (text.length * 3 > maxBytes && new TextEncoder().encode(text).length > maxBytes)
   ) {
     throw Error('文件超过 32 MB，无法处理。')
   }

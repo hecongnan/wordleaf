@@ -144,6 +144,7 @@ export class ProgressStore {
   // Capture the value at enqueue time. Each write finishes before a later import can replace it.
   save(progress: Progress, checkpoint?: string | null) {
     const revision = progress.revision
+    if (revision <= this.committed) return Promise.resolve()
     const text = checkedSize(JSON.stringify(progress))
     const epoch = this.epoch
     const commit = async () => {

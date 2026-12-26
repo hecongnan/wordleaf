@@ -127,7 +127,7 @@ export function Dialog({
   useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
-    if (!drawer) enter(dialog, 18)
+    if (!drawer) enter(dialog, 10)
     return () => dialog.close()
   }, [])
   return (

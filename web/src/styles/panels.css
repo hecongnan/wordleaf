@@ -11,9 +11,11 @@ dialog {
   max-width: 100%;
 }
 dialog::backdrop {
-  background: rgba(9, 29, 22, 0.36);
-  backdrop-filter: blur(5px);
-  animation: dissolve 0.24s var(--ease);
+  background: rgba(9, 29, 22, 0.42);
+  animation: dissolve 0.16s var(--ease);
+}
+:root[data-motion='off'] dialog::backdrop {
+  animation: none;
 }
 .panel-head {
   padding: 16px 0 12px;
@@ -41,17 +43,10 @@ dialog::backdrop {
   padding: calc(8px + var(--top)) max(20px, var(--right)) calc(20px + var(--bottom)) 20px;
 }
 .drawer[open] {
-  animation: drawer-in 0.28s var(--ease) both;
+  animation: drawer-in 0.21s var(--ease) both;
 }
-:root[data-motion='full'] .page {
-  transform-origin: center 12vh;
-  transition: scale 0.28s var(--ease);
-}
-:root[data-motion='full'] #app:has(.drawer[open]) .page {
-  scale: 0.982;
-}
-:root[data-motion='simple'] dialog::backdrop {
-  backdrop-filter: none;
+:root[data-motion='simple'] .drawer[open] {
+  animation-name: dissolve;
 }
 .drawer .panel-head {
   padding-left: 15px;

@@ -187,20 +187,15 @@ export function Home() {
   const hour = now.getHours()
   const { title, Icon } = timeOfDay[period(hour)]
   const greeting = hour >= 10 && hour < 12 ? '上午好' : hour === 12 ? '中午好' : title
-  const { action, label, count } = nextAction(st, now)
   const due = Object.values(st.due).filter((d) => d.at <= +now).length
+  const { action, label } = nextAction(st, now, due)
   const learned = st.days[day] || 0
   function start() {
     if (panel.peek()) return
     if (action === 'books') navigate('books')
     else if (action === 'resume') void launch()
-    else if (action === 'review') void launch({ mode: 'review', count })
-    else
-      void launch({
-        mode: 'learn',
-        count: action === 'extra' ? 10 : count,
-        mix: action === 'learn' && !count,
-      })
+    else if (action === 'review') void launch({ mode: 'review' })
+    else void launch({ mode: 'learn', count: action === 'extra' ? 10 : undefined })
   }
   return (
     <main class="home">

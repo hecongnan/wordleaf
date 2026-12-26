@@ -1,5 +1,5 @@
 .study {
-  --tools: rgba(255, 255, 255, 0.52);
+  --tools: rgba(255, 255, 255, 0.76);
   position: relative;
   isolation: isolate;
   height: calc(100vh - var(--top) - var(--bottom));
@@ -40,7 +40,7 @@
 }
 .study-top,
 .tool-row {
-  transition: opacity 0.5s;
+  transition: opacity 0.18s;
 }
 .study-top {
   margin-bottom: 7px;
@@ -117,13 +117,18 @@
 }
 .card-content .definition {
   margin: 32px auto 0;
-  animation: reveal 0.24s 0.045s var(--ease) both;
   font-size: 1.13rem;
+}
+.card-content[data-transition='reveal'] .definition {
+  animation: reveal 0.175s var(--ease);
+}
+:root[data-motion='simple'] .card-content[data-transition='reveal'] .definition {
+  animation-name: dissolve;
 }
 @keyframes reveal {
   from {
     opacity: 0;
-    transform: translateY(9px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -260,8 +265,6 @@ details[open] > summary > svg:last-child,
   border: 1px solid var(--rule);
   padding: 7px 12px;
   border-radius: 40px;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 .tap-help {
   margin: 0 8px;

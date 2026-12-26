@@ -91,7 +91,7 @@ function Duration() {
             key={n}
             class="duration"
             disabled={busy.value || !remaining}
-            onClick={() => launch({ mode: 'learn', minutes: n, book, mix: true })}
+            onClick={() => launch({ mode: 'learn', minutes: n, book })}
           >
             <b>{n} 分钟</b>
             <span>约 {Math.min(remaining, estimatedCount(st, n))} 词</span>
@@ -99,7 +99,7 @@ function Duration() {
           </button>
         ))}
         {remaining ? (
-          <button class="quiet" onClick={() => launch({ mode: 'learn', book, mix: true })}>
+          <button class="quiet" onClick={() => launch({ mode: 'learn', book })}>
             按每日计划学习
           </button>
         ) : (
@@ -309,7 +309,7 @@ function Settings() {
           )}
         </div>
         <small>
-          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || '2.0.0'}
+          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || '2.0.1'}
         </small>
       </div>
     </Dialog>

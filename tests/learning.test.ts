@@ -8,6 +8,7 @@ import {
   nextAction,
   previous,
   removeMarks,
+  syncSessionDay,
 } from '../web/src/learning/session'
 import { plan, preview, recallEstimate, schedule, setupSchedule } from '../web/src/learning/schedule'
 import { decode, encode } from '../web/src/data/backup'
@@ -49,6 +50,36 @@ test('plan follows local day boundaries, including a year change', () => {
   expect(p.groups.map((g) => g.length)).toEqual([1, 2, 1, 1])
   expect(p.next).toBe(now + 1000)
   expect(p.tomorrow.getFullYear()).toBe(2027)
+})
+test('the group date survives backup and expires at local midnight without resetting the book', () => {
+  const st = fixture()
+  finishWord(st)
+  syncSessionDay(st, new Date(now))
+  const copy = decode(encode(st)).progress
+  expect(copy.session?.day).toBe('2026-12-31')
+  const tomorrow = new Date(now + 15000)
+  expect(nextAction(copy, new Date(now)).action).toBe('resume')
+  expect(nextAction(copy, tomorrow).action).toBe('learn')
+  expect(syncSessionDay(copy, tomorrow)).toBe(true)
+  expect(copy.session).toBeUndefined()
+  expect(copy.days).toEqual({ '2026-12-31': 1 })
+  expect(copy.cursor[0]).toBe(1)
+  expect(copy.due[first.key].studiedAt).toBe(now)
+})
+test('older sessions use completed cards or activity dates and keep same-day work', () => {
+  const st = fixture()
+  finishWord(st)
+  const tomorrow = new Date(now + 15000)
+  const old = decode(encode(st)).progress
+  old.stats['2027-01-01'] = { seconds: 2, reviews: 0 }
+  syncSessionDay(old, tomorrow)
+  expect(old.session).toBeUndefined()
+  delete st.due[first.key].studiedAt
+  const sameDay = decode(encode(st)).progress
+  syncSessionDay(sameDay, new Date(now))
+  expect(sameDay.session).toMatchObject({ day: '2026-12-31', completed: 1 })
+  syncSessionDay(st, tomorrow)
+  expect(st.session).toBeUndefined()
 })
 test('double tap marking and undo do not reveal or advance a fresh word', () => {
   const st = fixture()
@@ -175,18 +206,21 @@ test('home resumes sessions, proposes achievable groups and accounts for past sp
   expect(nextAction(st, new Date(now + 1)).action).toBe('learn')
   expect(nextAction(fixture()).action).toBe('resume')
 })
-test('a return after three days offers a smaller group without hiding a paused session', () => {
+test('daily learning starts fresh after a break regardless of book position or review backlog', () => {
   const st = emptyProgress()
   st.chosen = true
+  st.cursor[0] = 30
   const soon = new Date(2026, 0, 5, 12)
   st.days['2026-01-02'] = 2
-  expect(nextAction(st, soon).count).toBe(5)
+  expect(nextAction(st, soon)).toEqual({ action: 'learn', label: '开始学习' })
   for (let i = 0; i < 30; i++) st.due['0-' + i] = { word: first.word, at: +soon - 1, interval: 1 }
-  expect(nextAction(st, soon)).toMatchObject({ action: 'review', count: 5 })
+  expect(nextAction(st, soon)).toEqual({ action: 'learn', label: '开始学习' })
   st.session = fixture().session
-  expect(nextAction(st, soon).action).toBe('resume')
+  expect(nextAction(st, soon)).toEqual({ action: 'resume', label: '继续学习' })
   delete st.session
-  st.stats['2026-01-04'] = { seconds: 50, reviews: 2 }
+  st.days['2026-01-05'] = 1
+  expect(nextAction(st, soon)).toEqual({ action: 'learn', label: '继续学习' })
+  st.days['2026-01-05'] = st.goal
   expect(nextAction(st, soon).label).toBe('复习 20 词')
 })
 test('only rated cards have a decay estimate', () => {

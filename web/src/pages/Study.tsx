@@ -99,6 +99,15 @@ function Summary({ s, st }: { s: Session; st: Progress }) {
   )
 }
 
+function Countdown() {
+  const seconds = secondsLeft.value
+  return (
+    <small>
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+    </small>
+  )
+}
+
 export function Study() {
   const st = progress.value
   const s = st.session!
@@ -128,8 +137,9 @@ export function Study() {
   }, [s])
   function flip(grade?: Grade, skip = false) {
     if (!entry || panel.peek() || page.peek() !== 'study') return
-    if (!revealed && !skip) top.current = head.current?.getBoundingClientRect().top
-    else if (!st.settings.precise || old || grade) depart(head.current, outgoing.current, -1)
+    if (!revealed && !skip) {
+      top.current = motion() === 'full' ? head.current?.getBoundingClientRect().top : undefined
+    } else if (!st.settings.precise || old || grade) depart(head.current, outgoing.current, -1)
     step(grade, skip)
   }
   function back() {
@@ -169,25 +179,25 @@ export function Study() {
     if (!host) return
     const title = head.current
     const animation = motion()
-    if (transition.peek() === 'reveal' && title && revealed && top.current !== undefined) {
-      const dy = top.current - title.getBoundingClientRect().top
-      top.current = undefined
-      if (animation === 'full')
-        title.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], {
-          duration: 235,
-          easing: 'cubic-bezier(.19,.82,.28,1)',
-        })
-    } else {
+    if (transition.peek() !== 'reveal' || !revealed) {
       host.scrollTop = 0
-      const x = transition.peek() === 'back' ? -18 : 18
+      const x = transition.peek() === 'back' ? -12 : 12
       if (animation !== 'off')
-        host.querySelector('.sheet-inner')?.animate(
+        host.querySelector('.card-content')?.animate(
           [
-            { opacity: 0, transform: 'translateX(' + (animation === 'simple' ? 0 : x) + 'px)' },
+            { opacity: 0.25, transform: 'translateX(' + (animation === 'simple' ? 0 : x) + 'px)' },
             { opacity: 1, transform: 'none' },
           ],
-          { duration: 185, easing: 'cubic-bezier(.2,.72,.3,1)' },
+          { duration: animation === 'simple' ? 100 : 145, easing: 'cubic-bezier(.2,.72,.3,1)' },
         )
+    } else if (title && animation === 'full' && top.current !== undefined) {
+      const dy = top.current - title.getBoundingClientRect().top
+      top.current = undefined
+      if (dy)
+        title.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], {
+          duration: 175,
+          easing: 'cubic-bezier(.19,.82,.28,1)',
+        })
     }
     if (document.activeElement === document.body) host.focus({ preventScroll: true })
   }, [id, revealed])
@@ -229,11 +239,7 @@ export function Study() {
           }}
         >
           <span class="sr-only">本组学习记录</span>
-          {s.targetMinutes && entry && (
-            <small>
-              {Math.floor(secondsLeft.value / 60)}:{String(secondsLeft.value % 60).padStart(2, '0')}
-            </small>
-          )}
+          {s.targetMinutes && entry && <Countdown />}
           {position > 0 ? (
             <>
               {position} <span>/</span> {count}
@@ -262,7 +268,7 @@ export function Study() {
       {entry ? (
         <section id="sheet" ref={sheet} tabIndex={-1} {...gestures} aria-label="单词卡">
           <div class="sheet-inner" key={id}>
-            <div class="card-content">
+            <div class="card-content" data-transition={transition.peek()}>
               <button class="headword" ref={head} data-say={entry.word.name} aria-describedby="tap-help">
                 <span
                   class="focus-word"

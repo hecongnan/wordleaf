@@ -1,7 +1,17 @@
 import './platform/compat'
 import { render } from 'preact'
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
-import { busy, initialize, navigate, page, panel, progress, storageWarning, tick } from './store'
+import {
+  busy,
+  initialize,
+  navigate,
+  page,
+  panel,
+  progress,
+  refreshTime,
+  storageWarning,
+  tick,
+} from './store'
 import { enter, touchFeedback } from './ui/motion'
 import { Header, theme } from './ui/layout'
 import { Toast } from './ui/shared'
@@ -28,32 +38,39 @@ const routes = {
   fuzzy: Fuzzy,
 }
 
-function App() {
+// Keep clock, theme and modal subscriptions outside the route tree. Opening a
+// dialog shouldn't rebuild the list behind it, or re-run the review planner.
+function Clock() {
   const current = page.value
-  const Route = routes[current]
   const st = progress.value
   const date = new Date(tick.value)
-  const main = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     theme(st.settings, date)
   }, [st.settings.scene, st.settings.motion, date.getHours()])
+  useEffect(() => {
+    if (current === 'study') return
+    const midnight = new Date(date).setHours(24, 0, 0, 0)
+    const next = Object.values(st.due).reduce(
+      (time, d) => (d.at > +date ? Math.min(time, d.at) : time),
+      Math.min(midnight, +date + 60000),
+    )
+    const timer = setTimeout(refreshTime, Math.max(10, next - Date.now() + 10))
+    return () => clearTimeout(timer)
+  }, [current, st.revision, +date])
+  return null
+}
+
+function Overlays() {
+  return panel.value ? <Panels /> : <Toast />
+}
+
+function App() {
+  const current = page.value
+  const Route = routes[current]
+  const main = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (current !== 'study') enter(main.current)
   }, [current])
-  useEffect(() => {
-    if (current === 'study') return
-    const next = Object.values(st.due).reduce(
-      (time, d) => (d.at > +date ? Math.min(time, d.at) : time),
-      +date + 60000,
-    )
-    const timer = setTimeout(
-      () => {
-        tick.value = Date.now()
-      },
-      Math.max(100, next - Date.now() + 10),
-    )
-    return () => clearTimeout(timer)
-  }, [current, st.revision, +date])
   useLayoutEffect(() => {
     function shortcut(e: KeyboardEvent) {
       if (panel.peek() || page.peek() === 'study' || e.repeat || busy.peek()) return
@@ -80,7 +97,7 @@ function App() {
     const refresh = () => {
       const now = new Date()
       theme(progress.peek().settings, now)
-      tick.value = +now
+      refreshTime()
     }
     preference.addEventListener('change', refresh)
     return () => {
@@ -92,6 +109,7 @@ function App() {
   }, [])
   return (
     <>
+      <Clock />
       {current !== 'study' && <Header />}
       {storageWarning.value && (
         <p class="warning" role="alert">
@@ -101,8 +119,7 @@ function App() {
       <div ref={main} class="page" key={current}>
         <Route />
       </div>
-      <Panels />
-      {!panel.value && <Toast />}
+      <Overlays />
     </>
   )
 }

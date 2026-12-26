@@ -13,7 +13,7 @@ import {
   type Word,
 } from '../data/model'
 import { hydrate, loadBook, storedWord } from '../data/library'
-import { plan, schedule, shortReview } from './schedule'
+import { schedule, shortReview } from './schedule'
 
 export type StartOptions = {
   mode: Mode
@@ -21,7 +21,6 @@ export type StartOptions = {
   count?: number
   minutes?: number
   ids?: string[]
-  mix?: boolean
   restart?: boolean
 }
 
@@ -40,33 +39,62 @@ export function estimatedCount(st: Progress, minutes: number) {
   return Math.max(1, Math.round((minutes * 60) / pace))
 }
 
-export function nextAction(st: Progress, now = new Date()) {
+// Older v3 sessions have no date. A completed card is better evidence than
+// activity in other groups. With no history, preserve the undated group once.
+function legacyDay(st: Progress, session: Session) {
+  for (let i = 0; i < session.completed; i++) {
+    const item = session.items[i]
+    if (item.kind === 'past') continue
+    const time = reviewTarget(st, item).prior?.studiedAt
+    if (time !== undefined) return dateKey(new Date(time))
+  }
+  return [...Object.keys(st.days), ...Object.keys(st.stats)].sort().pop()
+}
+
+export function syncSessionDay(st: Progress, now = new Date()) {
   const session = st.session
-  if (session && session.completed < session.items.length) {
-    return { action: 'resume', label: session.mode === 'learn' ? '继续学习' : '继续复习' }
-  }
-  if (!st.chosen) return { action: 'books', label: '选择词书' }
-  const count = Object.values(st.due).filter((item) => item.at <= +now).length
-  const done = st.days[dateKey(now)] || 0
+  if (!session) return false
+  const today = dateKey(now)
+  if (session.day === today) return false
+  if ((session.day ?? legacyDay(st, session) ?? today) === today) session.day = today
+  else delete st.session
+  return true
+}
+
+function activeSession(st: Progress, today: string) {
+  const s = st.session
+  if (s && (!s.day || s.day === today) && s.completed < s.items.length) return s
+}
+
+export function bookActionLabel(st: Progress, book: number, now: Date) {
+  if (st.cursor[book] >= books[book].total) return '重新学习'
+  const today = dateKey(now)
+  const active = activeSession(st, today)
+  const started =
+    (active?.mode === 'learn' && active.book === book) || (book === st.selected && st.days[today] > 0)
+  return started ? '继续学习' : '开始学习'
+}
+
+export function nextAction(
+  st: Progress,
+  now = new Date(),
+  due = Object.values(st.due).filter((item) => item.at <= +now).length,
+) {
+  const today = dateKey(now)
+  const active = activeSession(st, today)
+  if (active?.mode === 'learn') return { action: 'resume', label: '继续学习' }
+
   const cursor = st.cursor[st.selected] || 0
-  const finished = cursor >= books[st.selected].total
-  const last = new Date(now)
-  last.setDate(last.getDate() - 3)
-  const cutoff = dateKey(last)
-  const returning =
-    (Object.keys(st.days).length > 0 || Object.keys(st.stats).length > 0) &&
-    !Object.keys(st.days).some((day) => day > cutoff && st.days[day]) &&
-    !Object.keys(st.stats).some((day) => day > cutoff && st.stats[day].reviews)
-  if (count && (count >= 10 || done >= st.goal || finished)) {
-    if (returning && count > 5) return { action: 'review', count: 5, label: '先复习 5 词' }
-    return { action: 'review', label: '复习 ' + Math.min(count, 20) + ' 词' }
-  }
-  if (finished) return { action: 'books', label: '选择下一本' }
-  if (returning && st.goal > 5 && cursor + 5 <= books[st.selected].total)
-    return { action: 'learn', count: 5, label: '先学 5 词' }
-  if (done >= st.goal)
-    return { action: 'extra', label: '再学 ' + Math.min(10, books[st.selected].total - cursor) + ' 词' }
-  return { action: 'learn', label: cursor ? '继续学习' : '开始学习' }
+  const remaining = books[st.selected].total - cursor
+  const done = st.days[today] || 0
+  if (st.chosen && remaining > 0 && done < st.goal)
+    return { action: 'learn', label: done ? '继续学习' : '开始学习' }
+
+  if (active) return { action: 'resume', label: '继续复习' }
+  if (!st.chosen) return { action: 'books', label: '选择词书' }
+  if (due) return { action: 'review', label: '复习 ' + Math.min(due, 20) + ' 词' }
+  if (remaining <= 0) return { action: 'books', label: '选择下一本' }
+  return { action: 'extra', label: '再学 ' + Math.min(10, remaining) + ' 词' }
 }
 
 async function prepare(items: StudyItem[]) {
@@ -91,9 +119,10 @@ export async function startSession(
   options: StartOptions,
   now = new Date(),
 ): Promise<Session> {
-  const { mode, book = st.selected, minutes, mix = false } = options
+  const { mode, book = st.selected, minutes } = options
   const start = mode === 'learn' && !options.restart ? st.cursor[book] || 0 : 0
-  const remaining = st.goal - (st.days[dateKey(now)] || 0)
+  const day = dateKey(now)
+  const remaining = st.goal - (st.days[day] || 0)
   const count = options.count ?? (minutes ? estimatedCount(st, minutes) : remaining > 0 ? remaining : 10)
   const items: StudyItem[] = []
   if (mode === 'fuzzy') {
@@ -103,9 +132,13 @@ export async function startSession(
       if (entry) items.push({ key: entry.key, word: entry.word, kind: 'fuzzy' })
     }
   } else {
-    const due = plan(st.due, now).groups[0]
     const limit =
-      mode === 'review' ? (options.count ?? 20) : mix ? Math.min(5, Math.floor(count / 3)) : 0
+      mode === 'review' ? (options.count ?? 20) : minutes ? Math.min(5, Math.floor(count / 3)) : 0
+    const due = limit
+      ? Object.entries(st.due)
+          .filter(([, d]) => d.at <= +now)
+          .sort((a, b) => a[1].at - b[1].at)
+      : []
     const reviews = due
       .slice(0, limit)
       .map(([key, d]): StudyItem => ({ key, word: d.word, kind: 'review' }))
@@ -130,6 +163,7 @@ export async function startSession(
   await prepare(items)
   return {
     mode,
+    day,
     book,
     items,
     position: 0,

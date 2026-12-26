@@ -21,6 +21,7 @@ import {
   removeMarks,
   resume,
   startSession,
+  syncSessionDay,
   type StartOptions,
 } from './learning/session'
 import { setupSchedule } from './learning/schedule'
@@ -92,6 +93,7 @@ export function voice(text: string, accent = progress.peek().settings.accent) {
 }
 
 let saveTimer = 0
+let saveDeadline = 0
 function save() {
   clearTimeout(saveTimer)
   saveTimer = 0
@@ -113,8 +115,18 @@ export function changed(immediate = false) {
   const st = progress.peek()
   st.revision++
   progress.value = { ...st }
-  if (immediate) save()
-  else if (!saveTimer) saveTimer = window.setTimeout(save, 300)
+  if (immediate) return save()
+  // The Android bridge waits for disk. Let rapid flips settle before writing,
+  // but keep saving during a continuous run. Page hide and exit still flush.
+  const now = performance.now()
+  if (!saveTimer) {
+    // Keep the first local snapshot prompt, even if input continues.
+    saveDeadline = now + (st.revision === 1 ? 300 : 900)
+  } else {
+    if (now >= saveDeadline) return
+    clearTimeout(saveTimer)
+  }
+  saveTimer = window.setTimeout(save, Math.min(300, saveDeadline - now))
 }
 export function configure(settings: Partial<Preferences>) {
   Object.assign(progress.peek().settings, settings)
@@ -126,6 +138,7 @@ export async function importProgress(next: Progress, undo = false) {
   try {
     clearTimeout(saveTimer)
     saveTimer = 0
+    syncSessionDay(next)
     await storage.replace(progress.peek(), next, undo)
     progress.value = next
     storageWarning.value = ''
@@ -143,7 +156,34 @@ export async function importProgress(next: Progress, undo = false) {
 
 let activeSince = 0
 export const secondsLeft = signal(0)
+
+function expireSession(now = new Date()) {
+  const st = progress.peek()
+  if (!syncSessionDay(st, now)) return false
+  const expired = !st.session
+  changed()
+  if (expired) {
+    activeSince = 0
+    secondsLeft.value = 0
+    notice.value = null
+    const open = panel.peek()
+    if (open && typeof open === 'object' && 'replace' in open) panel.value = null
+    if (page.peek() === 'study') {
+      navigate('home', true)
+      notify('新的一天开始了，已保留词书进度')
+    }
+  }
+  return expired
+}
+
+export function refreshTime() {
+  const now = new Date()
+  expireSession(now)
+  tick.value = +now
+}
+
 export function studyClock() {
+  if (expireSession()) return
   const s = progress.peek().session
   if (!s || page.peek() !== 'study' || s.completed === s.items.length) return
   if (panel.peek() || document.hidden) {
@@ -200,7 +240,7 @@ function showPage(target: Page) {
     page.value = target
     panel.value = null
     notice.value = null
-    tick.value = Date.now()
+    refreshTime()
   })
   document.title = '词叶 · ' + pages[target]
   window.scrollTo(0, 0)
@@ -235,6 +275,11 @@ function back() {
 
 export async function launch(options?: StartOptions, confirmed = false) {
   if (busy.peek()) return
+  const prior = progress.peek().session
+  if (expireSession() && !options && prior) {
+    if (prior.mode !== 'learn') return
+    options = { mode: 'learn' }
+  }
   const st = progress.peek()
   const active = st.session
   if (active && active.completed < active.items.length && options && !confirmed) {
@@ -250,6 +295,7 @@ export async function launch(options?: StartOptions, confirmed = false) {
   try {
     if (options) {
       const session = await startSession(st, options)
+      if (st !== progress.peek()) return
       if (options.mode === 'learn') {
         st.selected = session.book
         st.chosen = true
@@ -258,6 +304,7 @@ export async function launch(options?: StartOptions, confirmed = false) {
       st.session = session
     } else if (active) await resume(active)
     else return
+    if (st !== progress.peek() || expireSession()) return
     activeSince = Date.now()
     transition.value = 'enter'
     changed()
@@ -275,6 +322,7 @@ export function chooseBook(book: number) {
   else void launch({ mode: 'learn', book })
 }
 export function step(grade?: Grade, skip = false) {
+  if (expireSession()) return
   const st = progress.peek()
   if (!st.session || busy.peek()) return
   trackTime()
@@ -337,6 +385,7 @@ export async function initialize() {
   const [st] = await Promise.all([storage.load(), setupSchedule()])
   progress.value = st
   storageWarning.value = storage.warning
+  expireSession()
   window.Wordleaf = Object.freeze({ back, flush })
   window.addEventListener('pagehide', flush)
   window.addEventListener('hashchange', () => {
@@ -351,15 +400,18 @@ export async function initialize() {
       activeSince = 0
       stopSpeaking()
     } else {
-      tick.value = Date.now()
+      refreshTime()
       if (page.peek() === 'study') activeSince = Date.now()
     }
   })
   if (readPage() === 'study' && st.session) {
     try {
       await resume(st.session)
-      activeSince = Date.now()
-      showPage('study')
+      if (expireSession() || !st.session) navigate('home', true)
+      else {
+        activeSince = Date.now()
+        showPage('study')
+      }
     } catch (e) {
       navigate('home', true)
       report(e)

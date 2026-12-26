@@ -129,7 +129,7 @@ test('未完成组重载直接恢复，Android 的本地桥也会保存并在进
         disk.setItem('native', text)
         return true
       },
-      versionName: () => '2.0.0',
+      versionName: () => '2.0.1',
       speak: () => true,
       exportBackup: () => {},
       checkUpdate: () => {},
