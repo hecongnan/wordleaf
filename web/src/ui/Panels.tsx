@@ -1,7 +1,16 @@
 import { useState } from 'preact/hooks'
-import { BookmarkCheck, Check, ChevronRight, CircleHelp, DatabaseBackup, Info } from 'lucide-preact'
+import {
+  BookmarkCheck,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  DatabaseBackup,
+  Info,
+} from 'lucide-preact'
+import { version } from '../../../package.json'
 import { books } from '../data/catalog'
-import { wordId, type Preferences } from '../data/model'
+import { dateKey, wordId, type Preferences } from '../data/model'
 import { dailyRemaining, estimatedCount, sessionFor } from '../learning/session'
 import { android } from '../platform/storage'
 import {
@@ -28,6 +37,7 @@ import { EntryList } from './EntryList'
 
 function Goal() {
   const [goal, setGoal] = useState(progress.peek().goal)
+  const learned = progress.value.days[dateKey()] || 0
   const valid = Number.isInteger(goal) && goal >= 1 && goal <= 200
   return (
     <Dialog title="每日新词目标">
@@ -58,7 +68,14 @@ function Goal() {
             onInput={(e) => setGoal(e.currentTarget.valueAsNumber)}
           />
         </label>
-        <small>{valid ? '已学词数会保留，剩余任务按新目标调整。' : '请输入 1 至 200 的整数。'}</small>
+        <small role="status">
+          {valid
+            ? '今天已学 ' +
+              learned +
+              ' 词，' +
+              (goal > learned ? '保存后还剩 ' + (goal - learned) + ' 词。' : '保存后今日目标已达成。')
+            : '请输入 1 至 200 的整数。'}
+        </small>
         <button class="primary" disabled={!valid}>
           保存目标
         </button>
@@ -87,7 +104,7 @@ function Duration() {
             ))}
           </select>
         </label>
-        <p>按学习速度估算词数。到点会提醒你，可以继续或休息。</p>
+        <p>按近期速度估算词数，到点可继续或休息。</p>
         {timed && (
           <button class="duration" disabled={busy.value} onClick={() => launch({ resume: 'timed' })}>
             <b>继续限时学习</b>
@@ -129,11 +146,16 @@ function Duration() {
 function History() {
   const s = progress.value.session!
   const viewed = s.items.slice(0, s.completed + 1)
+  const history = Math.max(
+    0,
+    viewed.findIndex((e) => e.kind !== 'past'),
+  )
   return (
     <Dialog title="本组学习记录">
       <div class="trail">
         {viewed.map(({ key, word, kind }, i) => (
           <button key={i} onClick={() => jumpTo(i)} aria-current={i === s.position ? 'step' : undefined}>
+            <span class="ordinal">{kind === 'past' ? '此前' : '第 ' + (i - history + 1) + ' 词'}</span>
             <b lang="en">{word.name}</b>
             {progress.value.fuzzy[wordId(key, word.name)] && (
               <BookmarkCheck size={16} aria-label="模糊单词" />
@@ -243,10 +265,12 @@ function Settings() {
               ))}
             </div>
           </div>
-          <small>优先使用本机对应的离线英语语音。</small>
+          {!inStudy && <small>优先使用本机对应的离线英语语音。</small>}
         </fieldset>
-        <fieldset>
-          <legend>外观与动效</legend>
+        <details class="appearance" open={!inStudy}>
+          <summary>
+            外观与动效 <ChevronDown size={17} />
+          </summary>
           <label class="setting">
             山水场景
             <select
@@ -274,7 +298,7 @@ function Settings() {
               ))}
             </div>
           </div>
-        </fieldset>
+        </details>
         <div class="setting-links">
           {!inStudy && (
             <button
@@ -307,16 +331,18 @@ function Settings() {
             背词操作
             <ChevronRight />
           </button>
-          <button
-            onClick={() => {
-              panel.value = 'about'
-            }}
-          >
-            <Info />
-            关于词叶与联网说明
-            <ChevronRight />
-          </button>
-          {android && (
+          {!inStudy && (
+            <button
+              onClick={() => {
+                panel.value = 'about'
+              }}
+            >
+              <Info />
+              关于词叶与联网说明
+              <ChevronRight />
+            </button>
+          )}
+          {!inStudy && android && (
             <label class="setting">
               打开时提醒新版本
               <input
@@ -328,9 +354,11 @@ function Settings() {
             </label>
           )}
         </div>
-        <small>
-          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || '2.0.2'}
-        </small>
+        {!inStudy && (
+          <small>
+            词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || version}
+          </small>
+        )}
       </div>
     </Dialog>
   )

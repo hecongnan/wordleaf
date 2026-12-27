@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,19 +6,16 @@ import {
   BookmarkCheck,
   ChevronDown,
   Ellipsis,
-  Leaf,
   Volume2,
   X,
 } from 'lucide-preact'
 import type { Grade } from 'ts-fsrs'
-import { dateKey, wordId, type Progress, type Session } from '../data/model'
+import { dateKey, sessionKind, wordId, type Progress, type Session } from '../data/model'
 import { resolveEntry } from '../data/library'
 import { preview, ratings } from '../learning/schedule'
 import { dailyRemaining, nextAction, reviewTarget } from '../learning/session'
 import { Definition, phonetic } from '../ui/Definition'
 import { useCardGestures } from '../ui/gestures'
-import { depart, leaves, motion } from '../ui/motion'
-import { Week } from './Progress'
 import {
   busy,
   exitStudy,
@@ -39,54 +36,58 @@ import {
 } from '../store'
 
 function Summary({ s, st }: { s: Session; st: Progress }) {
-  const host = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    leaves(host.current)
-  }, [])
   const learned = s.items.filter((e) => e.kind === 'learn').length
   const reviewed = s.items.filter((e) => e.kind === 'fuzzy' || e.kind === 'review').length
   const marked = s.items.filter((e) => e.kind !== 'past' && st.fuzzy[wordId(e.key, e.word.name)])
   const now = new Date()
   const { action, label } = nextAction(st, now)
+  const today = st.days[dateKey(now)] || 0
+  const reached = today >= st.goal
+  const achieved = reached && today - learned < st.goal
+  const summary = [
+    learned && '新学 ' + learned + ' 词',
+    reviewed && '复习 ' + reviewed + ' 次',
+    s.elapsed &&
+      '用时 ' + (s.elapsed >= 60 ? Math.floor(s.elapsed / 60) + ' 分 ' : '') + (s.elapsed % 60) + ' 秒',
+  ].filter(Boolean)
+  const next = (
+    <button
+      class={reached ? 'quiet' : 'primary'}
+      disabled={busy.value}
+      onClick={() => startNext(action)}
+    >
+      {label}
+      {action === 'learn' && ' · 还剩 ' + dailyRemaining(st, now) + ' 词'}
+      <ArrowRight size={18} />
+    </button>
+  )
   return (
-    <div class="summary">
-      <div ref={host} class="celebrate" aria-hidden="true" />
-      <Leaf size={38} strokeWidth={1.4} />
-      <h1>{learned && (st.days[dateKey()] || 0) >= st.goal ? '今日目标已达成' : '本组学习完成'}</h1>
-      <p>
-        用时 {Math.floor(s.elapsed / 60)} 分 {s.elapsed % 60} 秒
-      </p>
-      <div class="summary-counts">
-        <span>
-          <b>{learned}</b>新学
+    <section class="summary">
+      <div class="summary-page">
+        <span class="seal" aria-hidden="true">
+          词叶
         </span>
-        <span>
-          <b>{reviewed}</b>复习
-        </span>
-        <span>
-          <b>{marked.length}</b>模糊词
-        </span>
-      </div>
-      <Week />
-      <div class="stack">
-        <button class="primary" disabled={busy.value} onClick={() => startNext(action)}>
-          {label}
-          {action === 'learn' && ' · 还剩 ' + dailyRemaining(st, now) + ' 词'}
-          <ArrowRight size={18} />
-        </button>
-        {!!marked.length && (
-          <button
-            class="secondary"
-            onClick={() => launch({ mode: 'fuzzy', ids: marked.map((e) => wordId(e.key, e.word.name)) })}
-          >
-            巩固本组模糊词
+        <h1>{achieved ? '今日目标已达成' : '本组学习完成'}</h1>
+        <p>本组{summary.join(' · ')}</p>
+        <div class="stack">
+          {!reached && next}
+          <button class={reached ? 'primary' : 'quiet'} onClick={() => navigate('home', true)}>
+            回到首页
           </button>
-        )}
-        <button class="quiet" onClick={() => navigate('home', true)}>
-          回到首页
-        </button>
+          {reached && next}
+          {!!marked.length && (
+            <button
+              class="quiet"
+              onClick={() =>
+                launch({ mode: 'fuzzy', ids: marked.map((e) => wordId(e.key, e.word.name)) })
+              }
+            >
+              巩固本组模糊词 · {marked.length} 词
+            </button>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -105,23 +106,31 @@ export function Study() {
   const item = s.items[s.position]
   const entry = item && resolveEntry(item.key, item.word)
   const read = entry && phonetic(entry.word)
+  const longTitle = entry && entry.word.name.length >= 13
   const revealed = s.revealed
   const old = s.position < s.completed
-  const rating = st.settings.precise && revealed && !old && !!entry
+  const precise = st.settings.precise && !!entry
+  const rating = precise && revealed && !old
   const marked = entry && !!st.fuzzy[wordId(entry.key, entry.word.name)]
-  const past = s.items.findIndex((e) => e.kind !== 'past')
-  const history = Math.max(0, past)
-  const completed = s.completed - history
-  // A timed group or another book can already have contributed to today's goal.
-  const offset = s.plan === 'daily' && s.day ? Math.max(0, (st.days[s.day] || 0) - completed) : 0
-  const count = offset + s.items.length - history
-  const position = s.position < history ? 0 : Math.min(count, offset + s.position - history + 1)
+  // Only daily study uses the daily goal. Prefetched earlier words are for
+  // reading back and must never inflate either side of the group counter.
+  const kind = sessionKind(s)
+  const daily = kind === 'daily'
+  const history = Math.max(
+    0,
+    s.items.findIndex((e) => e.kind !== 'past'),
+  )
+  const completed = daily ? st.days[s.day || dateKey()] || 0 : s.completed - history
+  const count = daily ? st.goal : s.items.length - history
+  const counter = {
+    daily: '今日已学',
+    review: '本组复习',
+    fuzzy: '模糊词',
+    extra: '本组加练',
+    timed: '本组已学',
+  }[kind]
   const canGoBack = s.position > 0 || s.start > 0
   const sheet = useRef<HTMLElement>(null)
-  const outgoing = useRef<HTMLDivElement>(null)
-  const head = useRef<HTMLButtonElement>(null)
-  const top = useRef<number | undefined>(undefined)
-  const [idle, setIdle] = useState(false)
   const id = entry?.key
   const blocked = !!panel.value
   useEffect(() => {
@@ -131,14 +140,10 @@ export function Study() {
   }, [s])
   function flip(grade?: Grade, skip = false) {
     if (!entry || panel.peek() || page.peek() !== 'study') return
-    if (!revealed && !skip) {
-      top.current = motion() === 'full' ? head.current?.getBoundingClientRect().top : undefined
-    } else if (!st.settings.precise || old || grade) depart(head.current, outgoing.current, -1)
     step(grade, skip)
   }
   function back() {
     if (!canGoBack || busy.peek()) return
-    depart(head.current, outgoing.current, 1)
     void goPrevious()
   }
   const gestures = useCardGestures({
@@ -152,47 +157,10 @@ export function Study() {
   useEffect(() => {
     if (entry && st.settings.autoSpeak && !old) voice(entry.word.name)
   }, [id])
-  useEffect(() => {
-    let timeout = 0
-    const show = () => {
-      setIdle(false)
-      clearTimeout(timeout)
-      timeout = window.setTimeout(() => setIdle(true), 3600)
-    }
-    show()
-    document.addEventListener('pointerdown', show)
-    document.addEventListener('keydown', show)
-    return () => {
-      clearTimeout(timeout)
-      document.removeEventListener('pointerdown', show)
-      document.removeEventListener('keydown', show)
-    }
-  }, [id, revealed])
   useLayoutEffect(() => {
     const host = sheet.current
     if (!host) return
-    const title = head.current
-    const animation = motion()
-    if (transition.peek() !== 'reveal' || !revealed) {
-      host.scrollTop = 0
-      const x = transition.peek() === 'back' ? -12 : 12
-      if (animation !== 'off')
-        host.querySelector('.card-content')?.animate(
-          [
-            { opacity: 0.25, transform: 'translateX(' + (animation === 'simple' ? 0 : x) + 'px)' },
-            { opacity: 1, transform: 'none' },
-          ],
-          { duration: animation === 'simple' ? 100 : 145, easing: 'cubic-bezier(.2,.72,.3,1)' },
-        )
-    } else if (title && animation === 'full' && top.current !== undefined) {
-      const dy = top.current - title.getBoundingClientRect().top
-      top.current = undefined
-      if (dy)
-        title.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], {
-          duration: 175,
-          easing: 'cubic-bezier(.19,.82,.28,1)',
-        })
-    }
+    if (!revealed || transition.peek() !== 'reveal') host.scrollTop = 0
     if (document.activeElement === document.body) host.focus({ preventScroll: true })
   }, [id, revealed])
   useLayoutEffect(() => {
@@ -219,13 +187,49 @@ export function Study() {
     return () => document.removeEventListener('keydown', shortcut)
   })
   const labels = rating ? preview(item.key, reviewTarget(st, item).prior) : []
+  const previous = (
+    <button
+      class="icon"
+      disabled={!canGoBack || busy.value}
+      aria-label="上一个单词"
+      title="上一个单词"
+      aria-keyshortcuts="ArrowLeft"
+      onClick={back}
+    >
+      <ArrowLeft size={20} />
+    </button>
+  )
+  const bookmark = entry && (
+    <button
+      class="icon mark-control"
+      aria-label={marked ? '移出模糊单词' : '加入模糊单词'}
+      aria-pressed={!!marked}
+      aria-keyshortcuts="M"
+      onClick={() => toggleMark(entry, item)}
+    >
+      {marked ? <BookmarkCheck size={20} /> : <Bookmark size={20} />}
+    </button>
+  )
+  const speak = entry && (
+    <button
+      class="icon read-word"
+      data-control
+      aria-label="朗读单词"
+      title="朗读单词"
+      aria-keyshortcuts="S V"
+      onClick={() => voice(entry.word.name)}
+    >
+      <Volume2 size={20} />
+    </button>
+  )
+  const showPhonetic = read && (revealed || st.settings.phonetic)
   return (
-    <main class={'study' + (idle && !revealed ? ' idle' : '')} id="dialog" aria-label="背词">
-      <div class="outgoing-word" ref={outgoing} aria-hidden="true" />
+    <main class={'study' + (precise ? ' precise' : '')} id="dialog" aria-label="背词">
       <header class="study-top">
         <button class="icon" aria-label="退出背词" onClick={exitStudy}>
           <X />
         </button>
+        {precise && previous}
         <button
           class="position"
           onClick={() => {
@@ -234,15 +238,13 @@ export function Study() {
         >
           <span class="sr-only">本组学习记录</span>
           {s.targetMinutes && entry && <Countdown />}
-          {position > 0 ? (
-            <>
-              {position} <span>/</span> {count}
-            </>
-          ) : (
-            '回看'
-          )}{' '}
+          <span>{old ? '回看' : counter}</span>{' '}
+          <span>
+            {completed} / {count}
+          </span>
           <ChevronDown size={15} />
         </button>
+        {precise && bookmark}
         <button
           class="icon"
           aria-label="背词设置"
@@ -255,28 +257,30 @@ export function Study() {
       </header>
       <progress
         class="study-progress"
-        value={offset + completed}
+        value={Math.min(count, completed)}
         max={count}
-        aria-label={s.plan === 'daily' ? '今日学习进度' : '本组学习进度'}
+        aria-label={daily ? '今日学习进度' : '本组学习进度'}
+        aria-valuetext={counter + ' ' + completed + ' / ' + count}
       />
       {entry ? (
         <section id="sheet" ref={sheet} tabIndex={-1} {...gestures} aria-label="单词卡">
           <div class="sheet-inner" key={id}>
             <div class="card-content" data-transition={transition.peek()}>
-              <button class="headword" ref={head} data-say={entry.word.name} aria-describedby="tap-help">
+              <button class="headword" data-say={entry.word.name} aria-describedby="tap-help">
                 <span
-                  class="focus-word"
+                  class={longTitle ? 'focus-word extended' : 'focus-word'}
                   lang="en"
-                  style={
-                    entry.word.name.length > 13
-                      ? { '--scale': Math.max(6, 140 / entry.word.name.length) + 'vw' }
-                      : {}
-                  }
+                  style={longTitle ? { '--letters': entry.word.name.length } : undefined}
                 >
                   {entry.word.name}
                 </span>
-                {read && (revealed || st.settings.phonetic) && <span class="ipa">/{read}/</span>}
               </button>
+              {(showPhonetic || precise) && (
+                <div class="pronunciation" data-say={entry.word.name}>
+                  {showPhonetic && <span class="ipa">/{read}/</span>}
+                  {precise && speak}
+                </div>
+              )}
               {revealed && <Definition word={entry.word} study />}
             </div>
           </div>
@@ -285,8 +289,11 @@ export function Study() {
         <Summary s={s} st={st} />
       )}
       <footer class="study-tools">
-        {rating && (
-          <div class="ratings" aria-label="回忆评分">
+        {rating ? (
+          <div class="tool-row ratings" role="group" aria-label="回忆评分">
+            <span id="tap-help" class="sr-only">
+              请在下方选择评分
+            </span>
             {ratings.map(({ grade, label }, i) => (
               <button key={grade} onClick={() => flip(grade)}>
                 {label}
@@ -294,59 +301,30 @@ export function Study() {
               </button>
             ))}
           </div>
+        ) : (
+          <div class="tool-row">
+            {!precise && previous}
+            {entry ? (
+              <>
+                {!precise && speak}
+                <button id="tap-help" class="tap-help" onClick={() => flip()}>
+                  {revealed ? '下一个' : '点击查看释义'}
+                  {revealed && <ArrowRight size={16} />}
+                </button>
+                {!precise && bookmark}
+              </>
+            ) : (
+              <button
+                class="quiet"
+                onClick={() => {
+                  panel.value = 'history'
+                }}
+              >
+                查看本组记录
+              </button>
+            )}
+          </div>
         )}
-        <div class="tool-row">
-          <button
-            class="icon"
-            disabled={!canGoBack || busy.value}
-            aria-label="上一个单词"
-            title="上一个单词"
-            aria-keyshortcuts="ArrowLeft"
-            onClick={back}
-          >
-            <ArrowLeft />
-          </button>
-          {entry && (
-            <>
-              <button
-                class="icon"
-                aria-label="朗读单词"
-                title="朗读单词"
-                aria-keyshortcuts="S V"
-                onClick={() => voice(entry.word.name)}
-              >
-                <Volume2 />
-              </button>
-              <button
-                id="tap-help"
-                class="tap-help"
-                onClick={() => (rating ? (panel.value = 'help') : flip())}
-              >
-                {rating ? '选择评分' : revealed ? '下一个' : '点击查看释义'}
-                {revealed && !rating && <ArrowRight size={16} />}
-              </button>
-              <button
-                class="icon mark-control"
-                aria-label={marked ? '移出模糊单词' : '加入模糊单词'}
-                aria-pressed={!!marked}
-                aria-keyshortcuts="M"
-                onClick={() => toggleMark(entry, item)}
-              >
-                {marked ? <BookmarkCheck /> : <Bookmark />}
-              </button>
-            </>
-          )}
-          {!entry && (
-            <button
-              class="quiet"
-              onClick={() => {
-                panel.value = 'history'
-              }}
-            >
-              查看本组记录
-            </button>
-          )}
-        </div>
       </footer>
       <div class="sr-only" role="status">
         {entry ? entry.word.name + (revealed ? '，' + entry.word.trans.join('。') : '') : '本组学习完成'}

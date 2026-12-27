@@ -278,12 +278,18 @@ function showPage(target: Page) {
     refreshTime()
   })
   document.title = '词叶 · ' + pages[target]
-  window.scrollTo(0, 0)
 }
 export function navigate(target: Page, replace = false) {
   const current = page.peek()
-  const method = replace || target === current ? 'replaceState' : 'pushState'
-  history[method]({ from: current }, '', '#' + target)
+  if (target === current || replace) {
+    // Switching groups on the same study route keeps the original exit path.
+    const state = target === current ? history.state : { from: history.state?.from }
+    history.replaceState(state, '', '#' + target)
+  } else {
+    if (window.scrollY !== (history.state?.scrollY ?? 0))
+      history.replaceState({ ...history.state, scrollY: window.scrollY }, '')
+    history.pushState({ from: current }, '', '#' + target)
+  }
   showPage(target)
 }
 export function exitStudy() {
@@ -291,7 +297,7 @@ export function exitStudy() {
   if (from && from !== 'study') history.back()
   else navigate('home', true)
 }
-function back() {
+export function back() {
   if (panel.peek()) {
     panel.value = null
     return true
@@ -438,6 +444,7 @@ export async function initialize() {
   progress.value = st
   storageWarning.value = storage.warning
   expireSession()
+  history.scrollRestoration = 'manual'
   window.Wordleaf = Object.freeze({ back, flush })
   window.addEventListener('pagehide', flush)
   window.addEventListener('hashchange', () => {

@@ -40,7 +40,11 @@ test.describe('无障碍与布局', () => {
     await expect(first).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('dialog')).toBeVisible()
-    await expect(page.locator('.motes,.ink-wave')).toHaveCount(0)
+    expect(
+      await page.evaluate(
+        () => document.getAnimations().filter((a) => a.playState === 'running').length,
+      ),
+    ).toBe(0)
   })
   test('日景、夜景、设置、书架、词卡和统计通过 WCAG 自动检测', async ({ page }) => {
     test.setTimeout(70000)

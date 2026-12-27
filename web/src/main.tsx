@@ -2,9 +2,9 @@ import './platform/compat'
 import { render } from 'preact'
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
 import {
+  back,
   busy,
   initialize,
-  navigate,
   page,
   panel,
   progress,
@@ -12,8 +12,8 @@ import {
   storageWarning,
   tick,
 } from './store'
-import { enter, touchFeedback } from './ui/motion'
-import { Header, theme } from './ui/layout'
+import { enter } from './ui/motion'
+import { Header, openSearch, theme } from './ui/layout'
 import { Toast } from './ui/shared'
 import { Home } from './pages/Home'
 import { Study } from './pages/Study'
@@ -69,6 +69,7 @@ function App() {
   const Route = routes[current]
   const main = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
+    window.scrollTo(0, history.state?.scrollY ?? 0)
     if (current !== 'study') enter(main.current)
   }, [current])
   useLayoutEffect(() => {
@@ -76,7 +77,11 @@ function App() {
       if (panel.peek() || page.peek() === 'study' || e.repeat || busy.peek()) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        navigate('search')
+        openSearch()
+        return
+      }
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        back()
         return
       }
       if ((e.target as Element)?.closest('button,summary,a,input,select,textarea')) return
@@ -86,7 +91,6 @@ function App() {
       }
     }
     document.addEventListener('keydown', shortcut)
-    document.addEventListener('pointerdown', touchFeedback)
     const viewport = window.visualViewport
     const syncZoom = () => {
       document.documentElement.toggleAttribute('data-zoomed', (viewport?.scale ?? 1) > 1.01)
@@ -102,7 +106,6 @@ function App() {
     preference.addEventListener('change', refresh)
     return () => {
       document.removeEventListener('keydown', shortcut)
-      document.removeEventListener('pointerdown', touchFeedback)
       viewport?.removeEventListener('resize', syncZoom)
       preference.removeEventListener('change', refresh)
     }

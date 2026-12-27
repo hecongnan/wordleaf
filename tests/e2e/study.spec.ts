@@ -85,9 +85,14 @@ test.describe('触屏背词', () => {
     await page.goto('/')
     await firstCard(page)
     await page.setViewportSize({ width: 680, height: 315 })
+    // At default size this short entry fits in the more compact landscape view.
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '150%'
+    })
     await button(page, '点击查看释义').tap()
     const cdp = await page.context().newCDPSession(page)
     const card = page.locator('#sheet')
+    await expect.poll(() => card.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
     for (const y of [221, 186, 154, 122, 83]) {
       await cdp.send('Input.dispatchTouchEvent', {
         type: y === 221 ? 'touchStart' : 'touchMove',
@@ -166,13 +171,13 @@ test('多日后按自定义目标学习，第一词未完成时退出也显示�
   await page.keyboard.press('Escape')
   await button(page, '开始学习').click()
   await expect(word(page)).toHaveText('explosive')
-  await expect(page.locator('.position')).toContainText('1 / 17')
+  await expect(page.locator('.position')).toContainText('0 / 17')
   await button(page, '退出背词').click()
   await expect(button(page, '继续学习')).toBeVisible()
   await page.reload()
   await button(page, '继续学习').click()
   await expect(word(page)).toHaveText('explosive')
-  await expect(page.locator('.position')).toContainText('1 / 17')
+  await expect(page.locator('.position')).toContainText('0 / 17')
 })
 test('跨年后首页与学习进度同步重置，同日恢复仍保留位置和释义', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-31T23:59:35+08:00') })
@@ -197,7 +202,7 @@ test('跨年后首页与学习进度同步重置，同日恢复仍保留位置�
   await button(page, '开始学习').click()
   await expect(word(page)).toHaveText('explosive')
   await expect(page.locator('.definition')).toHaveCount(0)
-  await expect(page.locator('.position')).toContainText('1 / 4')
+  await expect(page.locator('.position')).toContainText('0 / 4')
   await expect(page.locator('.study-progress')).toHaveAttribute('value', '0')
   await button(page, '点击查看释义').click()
   await button(page, '下一个').click()
@@ -248,7 +253,7 @@ test('限时学习切到后台过夜，恢复后按今天的目标开始', async
   })
   await button(page, '开始学习').click()
   await expect(word(page)).toHaveText('explosive')
-  await expect(page.locator('.position')).toContainText('1 / 8')
+  await expect(page.locator('.position')).toContainText('0 / 8')
   await expect(page.locator('.position small')).toHaveCount(0)
   await expect(page.locator('.study-progress')).toHaveAttribute('value', '0')
 })
@@ -262,7 +267,7 @@ test('末词加入可撤销，目标达成后继续背诵，回看保持统计',
   await button(page, '下一个').click()
   await expect(page.getByRole('heading', { name: '今日目标已达成' })).toBeVisible()
   await button(page, '撤销').click()
-  await expect(page.getByText('巩固本组模糊词')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /巩固本组模糊词/ })).toHaveCount(0)
   await button(page, '上一个单词').click()
   await expect(word(page)).toHaveText('cancel')
   await button(page, '下一个').click()
@@ -353,7 +358,9 @@ test('禁用双击时连续点击直接切换，动态效果响应系统设置',
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
   await button(page, '上一个单词').click()
   await expect(word(page)).toHaveText('cancel')
-  await expect(page.locator('.outgoing-word span,.touch-ink')).toHaveCount(0)
+  expect(
+    await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length),
+  ).toBe(0)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'full')
 })

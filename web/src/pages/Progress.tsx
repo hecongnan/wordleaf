@@ -1,7 +1,8 @@
-import { useState } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import { ArrowRight, ChevronDown } from 'lucide-preact'
-import { dateKey, type Progress } from '../data/model'
+import { records } from '../learning/records'
 import { books } from '../data/catalog'
+import { useViewState } from '../ui/viewState'
 import { plan } from '../learning/schedule'
 import { sessionFor } from '../learning/session'
 import { busy, launch, navigate, panel, progress, tick } from '../store'
@@ -20,12 +21,17 @@ export function Review() {
   const st = progress.value
   const { groups, next } = plan(st.due, new Date(tick.value))
   const due = groups[0].length
-  const [expanded, setExpanded] = useState([true, false, false, false])
+  const [expanded, setExpanded] = useViewState('expanded', [true, false, false, false])
   const resume = sessionFor(st, 'review')
+  const start = (
+    <button class="primary" disabled={busy.value} onClick={() => launch({ mode: 'review' })}>
+      {resume ? '继续复习' : '开始复习'} <ArrowRight size={17} />
+    </button>
+  )
   return (
     <main class="content narrow">
       <Heading>复习计划</Heading>
-      {!due && !next ? (
+      {!due && !next && !resume ? (
         <Empty title="从第一个单词开始">
           <p>学完新词后，复习时间会自动排在这里。</p>
           <button
@@ -37,39 +43,48 @@ export function Review() {
         </Empty>
       ) : (
         <>
-          <div class="surface review-banner">
-            <div>
-              <h2>{due ? '现在可复习 ' + due + ' 词' : '当前已复习完毕'}</h2>
-              <p>{next ? '下一次复习 · ' + time(next) : '每组最多 20 词，随时可以暂停。'}</p>
+          {!due && (
+            <div class="review-banner">
+              <div>
+                <h2>{resume ? '上次的复习还未结束' : '当前已复习完毕'}</h2>
+                {next && <p>下一次复习 · {time(next)}</p>}
+              </div>
+              {resume ? (
+                start
+              ) : (
+                <button class="quiet" onClick={() => navigate('home')}>
+                  回到首页
+                </button>
+              )}
             </div>
-            {due > 0 || resume ? (
-              <button class="primary" disabled={busy.value} onClick={() => launch({ mode: 'review' })}>
-                {resume ? '继续复习' : '开始复习'} <ArrowRight size={17} />
-              </button>
-            ) : (
-              <button class="secondary" onClick={() => navigate('home')}>
-                回到首页
-              </button>
-            )}
-          </div>
+          )}
           {groups.map(
             (items, i) =>
               items.length > 0 && (
                 <section key={i} class="due-group">
-                  <h2>
-                    <button
-                      class="group-label"
-                      aria-expanded={expanded[i]}
-                      onClick={() => setExpanded(expanded.map((state, k) => (k === i ? !state : state)))}
-                    >
-                      {['现在可复习', '今天稍后', '明天', '更晚'][i]} <small>{items.length} 词</small>
-                      <ChevronDown size={18} />
-                    </button>
-                  </h2>
+                  <div class="group-head">
+                    <h2>
+                      <button
+                        class="group-label"
+                        aria-expanded={expanded[i]}
+                        onClick={() =>
+                          setExpanded(expanded.map((state, k) => (k === i ? !state : state)))
+                        }
+                      >
+                        {['待复习', '今天稍后', '明天', '更晚'][i]} <small>{items.length} 词</small>
+                        <ChevronDown size={18} />
+                      </button>
+                    </h2>
+                    {i === 0 && start}
+                  </div>
+                  {i === 0 && due > 20 && (
+                    <p class="group-note">每组最多 20 词，优先复习最早到期的词。</p>
+                  )}
                   {expanded[i] && (
                     <EntryList
+                      allowMark
                       items={items.map(([key, d]) => ({ ...d, key, id: key }))}
-                      detail={(d) => (i === 0 ? '待复习' : time(d.at, i === 3))}
+                      detail={i ? (d) => time(d.at, i === 3) : undefined}
                     />
                   )}
                 </section>
@@ -81,56 +96,29 @@ export function Review() {
   )
 }
 
-function records(st: Progress, days: number, now: number) {
-  const date = new Date(now)
-  date.setHours(12, 0, 0, 0)
-  date.setDate(date.getDate() - days + 1)
-  return Array.from({ length: days }, () => {
-    const key = dateKey(date)
-    const learned = st.days[key] || 0
-    const stats = st.stats[key]
-    const reviews = stats?.reviews || 0
-    const day = {
-      key,
-      learned,
-      reviews,
-      total: learned + reviews,
-      seconds: stats?.seconds || 0,
-      label: '日一二三四五六'[date.getDay()],
-      date: date.getMonth() + 1 + '月' + date.getDate() + '日',
-    }
-    date.setDate(date.getDate() + 1)
-    return day
-  })
-}
-
-export function Week() {
-  const days = records(progress.value, 7, Date.now())
-  return (
-    <div class="week" aria-label="近七日学习">
-      {days.map((d) => (
-        <div
-          class={d.total ? 'done' : ''}
-          key={d.key}
-          aria-label={d.date + '学习 ' + d.total + ' 词'}
-          title={d.date + ' · ' + d.total + ' 词'}
-        >
-          <span>{d.label}</span>
-          <i />
-        </div>
-      ))}
-    </div>
-  )
-}
-
 export function Stats() {
-  const [range, setRange] = useState(7)
-  const [focus, setFocus] = useState(0)
+  const [range, setRange] = useViewState('range', 7)
+  const [metric, setMetric] = useViewState<'learned' | 'reviews'>('metric', 'learned')
+  const [focus, setFocus] = useViewState('day', 0)
   const st = progress.value
   const now = tick.value
   const days = records(st, range, now)
   const current = days[days.length - 1 - focus] || days[days.length - 1]
-  const max = Math.max(1, ...days.map((d) => d.total))
+  const max = Math.max(1, ...days.map((d) => d[metric]))
+  const unit = metric === 'learned' ? '词' : '次'
+  const chart = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const viewport = chart.current
+    const column = viewport?.querySelector<HTMLElement>('[aria-pressed="true"]')
+    if (!viewport || !column) return
+    // Restore the selected day without moving the page vertically.
+    const start = column.offsetLeft
+    const end = start + column.offsetWidth
+    if (start < viewport.scrollLeft) viewport.scrollLeft = start
+    else if (end > viewport.scrollLeft + viewport.clientWidth)
+      viewport.scrollLeft = end - viewport.clientWidth
+  }, [range, current.key])
+  const activeDays = days.filter((d) => d.active).length
   const totals = days.reduce(
     (sum, d) => ({
       learned: sum.learned + d.learned,
@@ -165,16 +153,23 @@ export function Stats() {
         学习统计
       </Heading>
       <div class="stats-grid">
-        <section class="surface">
+        <section class="activity" aria-label="学习记录">
           <div class="totals">
-            <div>
-              <small>新学词数</small>
-              <b>{totals.learned}</b>
-            </div>
-            <div>
-              <small>复习次数</small>
-              <b>{totals.reviews}</b>
-            </div>
+            {(['learned', 'reviews'] as const).map((key) => (
+              <div key={key}>
+                <button
+                  aria-pressed={key === metric}
+                  aria-controls="chart"
+                  onClick={() => setMetric(key)}
+                >
+                  <small>{key === 'learned' ? '新学词数' : '复习次数'}</small>
+                  <b>
+                    {totals[key]}
+                    <small>{key === 'learned' ? ' 词' : ' 次'}</small>
+                  </b>
+                </button>
+              </div>
+            ))}
             <div>
               <small>学习时长</small>
               <b>
@@ -183,35 +178,36 @@ export function Stats() {
               </b>
             </div>
           </div>
-          <p role="status">
-            {current.date} · 新学 {current.learned} 词 · 复习 {current.reviews} 词
-          </p>
-          <div class="chart-scroll">
+          <div class="chart-head">
+            <h2>{metric === 'learned' ? '每日新学' : '每日复习'}</h2>
+            <small>
+              近 {range} 天学习了 {activeDays} 天
+            </small>
+          </div>
+          <div class="chart-scroll" id="chart" ref={chart}>
             <div class={'columns bars-' + range}>
               {days.map((d, i) => (
                 <button
                   key={d.key}
-                  aria-label={d.date + '，新学 ' + d.learned + ' 词，复习 ' + d.reviews + ' 词'}
+                  aria-label={d.date + '，新学 ' + d.learned + ' 词，复习 ' + d.reviews + ' 次'}
+                  title={d.date + ' · ' + d[metric] + ' ' + unit}
                   aria-pressed={d.key === current.key}
                   onClick={() => setFocus(days.length - 1 - i)}
-                  ref={(el) => {
-                    if (el && focus === 0 && i === days.length - 1 && range === 30)
-                      el.parentElement!.parentElement!.scrollLeft = 9999
-                  }}
                 >
                   <span class="bar">
-                    <i style={{ height: (d.total / max) * 100 + '%' }} />
+                    {range === 7 && <span>{d[metric]}</span>}
+                    <i style={{ height: (d[metric] / max) * 100 + '%' }} />
                   </span>
                   {range === 7 ? '周' + d.label : Number(d.key.slice(-2))}
                 </button>
               ))}
             </div>
           </div>
-          <small>
-            近 {range} 天有 {days.filter((d) => d.total).length} 天学习记录
-          </small>
+          <p role="status">
+            {current.date} · 新学 {current.learned} 词 · 复习 {current.reviews} 次
+          </p>
         </section>
-        <section class="surface book-stats">
+        <section class="book-stats">
           <h2>词书进度</h2>
           {studied.map(({ name, id, count, total }) => (
             <button

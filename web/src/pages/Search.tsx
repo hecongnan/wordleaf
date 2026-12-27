@@ -6,6 +6,7 @@ import { loadBook, search, type SearchResult } from '../data/library'
 import { bookOf, normalize, onlineQuery, type Entry } from '../data/model'
 import { lookup } from '../platform/dictionary'
 import { panel, progress, searchQuery } from '../store'
+import { WordLabel } from '../ui/EntryList'
 import { Empty, Heading, MarkButton, Sound } from '../ui/shared'
 
 function Result({ entry, update }: { entry: SearchResult; update?: (result: Entry) => void }) {
@@ -20,21 +21,23 @@ function Result({ entry, update }: { entry: SearchResult; update?: (result: Entr
           panel.value = { word: entry, update }
         }}
       >
-        <span class="word-label">
-          <b lang="en">{word.name}</b>
-          <small>
-            {word.online ? '在线词典' : books[bookOf(entry.key)].title}
-            {entry.editions && ' 等 ' + entry.editions.length + ' 本词书'}
-          </small>
-        </span>
-        <span class="gloss">{gloss ? (gloss.prefix + ' ' + gloss.body).trim() : related[0]?.text}</span>
+        <WordLabel
+          name={word.name}
+          source={
+            <>
+              {word.online ? '在线词典' : books[bookOf(entry.key)].title}
+              {entry.editions && ' 等 ' + entry.editions.length + ' 本词书'}
+            </>
+          }
+          gloss={gloss ? (gloss.prefix + ' ' + gloss.body).trim() : related[0]?.text}
+        />
         {word.online && !hasChinese(word.trans[0]) && (
           <small class="translation-note">中文翻译暂时不可用，点此打开详情重试</small>
         )}
         <span class="sr-only">查看完整释义</span>
       </button>
       <Sound text={word.name} />
-      <MarkButton entry={entry} />
+      <MarkButton entry={entry} compact />
     </li>
   )
 }
@@ -125,7 +128,7 @@ export function Search() {
   const searching = term !== q || ready + error < books.length
   const exact = results.length > 0 && normalize(results[0].word.name) === q
   return (
-    <main class="content narrow">
+    <main class="content narrow search-page">
       <Heading>搜索单词</Heading>
       <div class="input-wrap">
         <Magnifier size={22} />
@@ -143,7 +146,10 @@ export function Search() {
             searchQuery.value = e.currentTarget.value
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') searchQuery.value = ''
+            if (e.key === 'Escape' && searchQuery.value) {
+              e.preventDefault()
+              searchQuery.value = ''
+            }
             if (e.key === 'Enter' && !e.isComposing && results.length && !searching)
               panel.value = { word: results[0] }
           }}

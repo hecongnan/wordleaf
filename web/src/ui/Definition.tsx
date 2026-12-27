@@ -25,18 +25,6 @@ function Example({ word }: { word: Word }) {
   return (
     <div class="example">
       <div lang="en" data-say={sentence}>
-        {phrase ? (
-          <>
-            {sentence.slice(0, exact)}
-            <strong>{sentence.slice(exact, exact + head.length)}</strong>
-            {sentence.slice(exact + head.length)}
-          </>
-        ) : (
-          pieces.map((piece, i) => {
-            const key = normalize(piece)
-            return key === head || lemmas(key).has(head) ? <strong key={i}>{piece}</strong> : piece
-          })
-        )}
         <button
           data-control
           class="icon inline-sound"
@@ -45,6 +33,20 @@ function Example({ word }: { word: Word }) {
         >
           <Volume2 size={18} />
         </button>
+        <span>
+          {phrase ? (
+            <>
+              {sentence.slice(0, exact)}
+              <strong>{sentence.slice(exact, exact + head.length)}</strong>
+              {sentence.slice(exact + head.length)}
+            </>
+          ) : (
+            pieces.map((piece, i) => {
+              const key = normalize(piece)
+              return key === head || lemmas(key).has(head) ? <strong key={i}>{piece}</strong> : piece
+            })
+          )}
+        </span>
       </div>
       {translation && <p>{translation}</p>}
     </div>
@@ -55,8 +57,12 @@ export function Definition({ word, study = false }: { word: Word; study?: boolea
   const { senses, related } = definitionRows(word)
   const [expanded, setExpanded] = useState(false)
   const visible = study && !expanded ? senses.slice(0, 3) : senses
+  const long =
+    visible.length > 1 ||
+    visible.some(({ body }) => body.length > 14) ||
+    (word.example?.[0].length ?? 0) > 66
   return (
-    <div class="definition">
+    <div class={'definition' + (long ? ' long' : '')}>
       <div class="senses">
         {visible.map(({ prefix, body }, i) => (
           <div class="meaning" key={i}>

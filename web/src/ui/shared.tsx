@@ -1,19 +1,10 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import {
-  ArrowLeft,
-  Bookmark,
-  BookmarkCheck,
-  Check,
-  ChevronRight,
-  Undo2,
-  Volume2,
-  X,
-} from 'lucide-preact'
+import { Bookmark, BookmarkCheck, Check, Undo2, Volume2, X } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { wordId, type Entry } from '../data/model'
 import { busy, mark, navigate, notice, panel, progress, undoNotice, voice } from '../store'
-import { enter, leaves } from './motion'
+import { enter } from './motion'
 
 type Content = { children: ComponentChildren }
 export function Brand() {
@@ -31,11 +22,8 @@ export function Brand() {
 }
 export function Heading({ children, actions }: Content & { actions?: ComponentChildren }) {
   return (
-    <header class="section-head">
-      <button class="icon mobile" aria-label="返回首页" onClick={() => navigate('home')}>
-        <ArrowLeft />
-      </button>
-      <h1>{children}</h1>
+    <header class={actions ? 'section-head' : 'section-head desktop'}>
+      <h1 class="desktop">{children}</h1>
       {actions}
     </header>
   )
@@ -56,17 +44,18 @@ export function Sound({ text, accent }: { text: string; accent?: 'GB' | 'US' }) 
     </button>
   )
 }
-export function MarkButton({ entry }: { entry: Entry }) {
+export function MarkButton({ entry, compact = false }: { entry: Entry; compact?: boolean }) {
   const marked = !!progress.value.fuzzy[wordId(entry.key, entry.word.name)]
   return (
     <button
-      class="mark-btn"
+      class={compact ? 'icon mark-icon' : 'mark-btn'}
+      title={marked ? '已加入模糊单词' : '加入模糊单词'}
       disabled={marked}
       onClick={() => mark(entry)}
       aria-label={(marked ? '已加入模糊单词 ' : '加入模糊单词 ') + entry.word.name}
     >
       {marked ? <BookmarkCheck size={18} /> : <Bookmark size={18} />}
-      {marked ? '已加入' : '加入模糊单词'}
+      {!compact && (marked ? '已加入' : '加入模糊单词')}
     </button>
   )
 }
@@ -85,26 +74,14 @@ export function Cover({ book }: { book: number }) {
     </span>
   )
 }
-export function More({ children, onClick }: Content & { onClick: () => void }) {
-  return (
-    <button class="more" onClick={onClick}>
-      {children}
-      <ChevronRight size={16} />
-    </button>
-  )
-}
 export function Toast() {
   const info = notice.value
-  const host = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    if (info?.undo || info?.undone) leaves(host.current, info.undone ? 'scatter' : 'collect')
-  }, [info])
   return (
     <div class={'toast' + (info ? ' visible' : '')} role="status">
       {info && (
         <>
           {(info.undo || info.undone) && (
-            <span key={info.expires} ref={host} class="toast-mark" aria-hidden="true">
+            <span key={info.expires} class="toast-mark" aria-hidden="true">
               {info.undone ? <Undo2 size={17} /> : <Check size={17} />}
             </span>
           )}

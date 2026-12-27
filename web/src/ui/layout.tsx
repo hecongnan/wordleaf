@@ -1,16 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
+  ArrowLeft,
   BookOpen,
   Bookmark,
   ChartNoAxesColumn,
   CircleHelp,
   House,
   Menu,
+  Moon,
+  Sun,
   RotateCcw,
   Search,
   Settings,
 } from 'lucide-preact'
-import { navigate, page, pages, panel, progress, tick } from '../store'
+import { back, configure, navigate, page, pages, panel, progress, tick } from '../store'
 import { Brand, Dialog } from './shared'
 import { motion } from './motion'
 import type { Preferences } from '../data/model'
@@ -41,7 +44,7 @@ function Navigation({ mobile = false }: { mobile?: boolean }) {
         { transform: 'translateX(' + dx + 'px) scaleX(' + from.offsetWidth / to.offsetWidth + ')' },
         { transform: 'none' },
       ],
-      { duration: 285, easing: 'cubic-bezier(.2,.83,.25,1.06)' },
+      { duration: 195, easing: 'cubic-bezier(.22,.8,.28,1)' },
     )
     return () => animation.cancel()
   }, [current, mobile])
@@ -63,18 +66,59 @@ function Navigation({ mobile = false }: { mobile?: boolean }) {
   )
 }
 
-export function Header() {
+function SceneSwitch() {
+  const scene = progress.value.settings.scene
+  const natural = period(new Date(tick.value).getHours())
+  const night = (scene === 'auto' ? natural : scene) === 'night'
+  const target = night ? 'day' : 'night'
+  const followClock = night ? natural !== 'night' : natural === 'night'
+  const title = night ? '切换到日间' : '切换到夜间'
   return (
-    <header class="masthead width">
+    <button
+      class="icon scene-switch"
+      aria-label={title}
+      title={title}
+      onClick={() => configure({ scene: followClock ? 'auto' : target })}
+    >
+      {night ? <Sun size={20} /> : <Moon size={20} />}
+    </button>
+  )
+}
+
+export function openSearch() {
+  if (page.peek() !== 'search') navigate('search')
+  else document.querySelector<HTMLInputElement>('input[type=search]')?.focus()
+}
+
+export function Header() {
+  const current = page.value
+  const home = current === 'home'
+  const from = history.state?.from
+
+  return (
+    <header class={'masthead width' + (home ? '' : ' inner-page')}>
       <Brand />
+      {!home && (
+        <div class="mobile mobile-heading">
+          <button
+            class="icon"
+            aria-label={!from || from === 'home' ? '返回首页' : '返回上一页'}
+            onClick={back}
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <h1>{pages[current]}</h1>
+        </div>
+      )}
       <Navigation />
       <div class="mast-actions">
+        <SceneSwitch />
         <button
-          class="icon search-link"
+          class={'icon search-link' + (current === 'search' ? ' desktop' : '')}
           aria-label="搜索单词"
           aria-keyshortcuts="Control+k Meta+k"
           title="搜索单词 (Ctrl K)"
-          onClick={() => navigate('search')}
+          onClick={openSearch}
         >
           <Search />
           <span class="desktop">搜索单词</span>
@@ -189,26 +233,7 @@ export function Scenery() {
         onAnimationEnd={(event) => {
           if (event.target === event.currentTarget && layer.current) layer.current.hidden = true
         }}
-      >
-        {motion() === 'full' && (
-          <>
-            <div class="veil" />
-            <div class="motes">
-              {Array.from({ length: 12 }, (_, i) => (
-                <i
-                  key={i}
-                  style={{
-                    left: ((i * 37) % 97) + '%',
-                    top: ((i * 49) % 89) + '%',
-                    animationDelay: -i * 1.11 + 's',
-                    animationDuration: 6 + (i % 5) + 's',
-                  }}
-                />
-              ))}
-            </div>
-          </>
-        )}
-      </div>
+      />
     </div>
   )
 }

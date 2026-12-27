@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks'
 import { ArrowRight, Trash2 } from 'lucide-preact'
 import { books } from '../data/catalog'
+import { useViewState } from '../ui/viewState'
 import { bookOf, isOnline } from '../data/model'
 import { sessionFor } from '../learning/session'
 import { busy, launch, navigate, progress, remove } from '../store'
@@ -11,8 +12,8 @@ export function Fuzzy() {
   const st = progress.value
   const [managing, setManaging] = useState(false)
   const [selection, setSelection] = useState(new Set<string>())
-  const [filter, setFilter] = useState(0)
-  const [source, setSource] = useState('all')
+  const [filter, setFilter] = useViewState('filter', 0)
+  const [source, setSource] = useViewState('source', 'all')
   const marks = Object.entries(st.fuzzy)
     .map(([id, mark]) => {
       const due = st.due[mark.key]
@@ -20,6 +21,7 @@ export function Fuzzy() {
         ...mark,
         id,
         origin: isOnline(mark.key) ? '在线词典' : books[bookOf(mark.key)].name,
+        sourceTitle: isOnline(mark.key) ? '在线词典' : books[bookOf(mark.key)].title,
         count: st.marks[id] || 1,
         misses: due?.memory?.lapses || 0,
         streak: due?.streak || 0,
@@ -53,17 +55,7 @@ export function Fuzzy() {
   const action = !managing && !filter && source === 'all' && sessionFor(st, 'fuzzy')
   return (
     <main class="content narrow">
-      <Heading
-        actions={
-          marks.length > 0 && (
-            <button class="quiet" onClick={() => (managing ? finish() : setManaging(true))}>
-              {managing ? '取消' : '批量管理'}
-            </button>
-          )
-        }
-      >
-        模糊单词
-      </Heading>
+      <Heading>模糊单词</Heading>
       {marks.length === 0 ? (
         <Empty title="还没有模糊单词">
           <p>背词时点书签标记想再练习的词，也可以在背词设置中开启双击标记。</p>
@@ -88,19 +80,24 @@ export function Fuzzy() {
                 </button>
               ))}
             </div>
-            <select
-              aria-label="词书筛选"
-              value={source}
-              onChange={(e) => {
-                setSource(e.currentTarget.value)
-                setSelection(new Set())
-              }}
-            >
-              <option value="all">全部词书</option>
-              {[...sources].map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
+            <div class="filter-tools">
+              <select
+                aria-label="词书筛选"
+                value={source}
+                onChange={(e) => {
+                  setSource(e.currentTarget.value)
+                  setSelection(new Set())
+                }}
+              >
+                <option value="all">全部词书</option>
+                {[...sources].map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+              <button class="quiet" onClick={() => (managing ? finish() : setManaging(true))}>
+                {managing ? '取消' : '批量管理'}
+              </button>
+            </div>
           </div>
           <div class="list-caption">
             {managing ? (
@@ -152,9 +149,19 @@ export function Fuzzy() {
               selection={managing ? { ids: selection, toggle } : undefined}
               detail={(m) => (
                 <>
-                  {m.origin} · 标记 {m.count} 次
-                  {m.last ? ' · 上次学习 ' + new Date(m.last).toLocaleDateString('zh-CN') : ''}
-                  {m.streak >= 3 ? ' · 已连续记住 ' + m.streak + ' 次' : ''}
+                  {[
+                    source === 'all' && m.sourceTitle,
+                    m.count > 1 && '标记 ' + m.count + ' 次',
+                    m.streak >= 3 && '连续记住 ' + m.streak + ' 次',
+                    m.last &&
+                      '上次 ' +
+                        new Date(m.last).toLocaleDateString('zh-CN', {
+                          month: 'numeric',
+                          day: 'numeric',
+                        }),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </>
               )}
               swipe={managing ? undefined : (m) => remove([m.id])}

@@ -5,19 +5,44 @@ import { definitionRows } from '../data/dictionary'
 import type { WordRef } from '../data/model'
 import { panel, report } from '../store'
 import { canSwipe, claimSwipe } from './gestures'
-import { Sound } from './shared'
+import { MarkButton, Sound } from './shared'
+
+export function WordLabel({
+  name,
+  gloss,
+  source,
+  detail,
+}: {
+  name: string
+  gloss?: string
+  source?: ComponentChildren
+  detail?: ComponentChildren
+}) {
+  return (
+    <>
+      <span class="word-label">
+        <b lang="en">{name}</b>
+        {source && <small>{source}</small>}
+      </span>
+      {gloss && <span class="gloss">{gloss}</span>}
+      {detail && <small class="detail">{detail}</small>}
+    </>
+  )
+}
 
 export type Row = { key: string; word: WordRef; id: string }
 export function EntryList<T extends Row>({
   items,
   detail,
   controls,
+  allowMark,
   swipe,
   selection,
 }: {
   items: T[]
   detail?: (row: T) => ComponentChildren
   controls?: (row: T) => ComponentChildren
+  allowMark?: boolean
   swipe?: (row: T) => void
   selection?: { ids: Set<string>; toggle: (id: string) => void }
 }) {
@@ -47,6 +72,13 @@ export function EntryList<T extends Row>({
         {visible.map((item) => {
           const entry = resolveEntry(item.key, item.word)
           const gloss = entry && definitionRows(entry.word).senses[0]
+          const label = (
+            <WordLabel
+              name={item.word.name}
+              gloss={gloss && (gloss.prefix + ' ' + gloss.body).trim()}
+              detail={detail?.(item)}
+            />
+          )
           return (
             <li
               key={item.id}
@@ -75,39 +107,36 @@ export function EntryList<T extends Row>({
                 }
               }}
             >
-              {selection && (
-                <input
-                  type="checkbox"
-                  aria-label={'选择 ' + item.word.name}
-                  checked={selection.ids.has(item.id)}
-                  onChange={() => selection.toggle(item.id)}
-                />
+              {selection ? (
+                <label class="select-word">
+                  <input
+                    type="checkbox"
+                    aria-label={'选择 ' + item.word.name}
+                    checked={selection.ids.has(item.id)}
+                    onChange={() => selection.toggle(item.id)}
+                  />
+                  <span class="row-body">{label}</span>
+                </label>
+              ) : (
+                <>
+                  <button
+                    class="row-body"
+                    onClick={async () => {
+                      try {
+                        panel.value = { word: entry ?? (await hydrate([item]))[0] }
+                      } catch (e) {
+                        report(e)
+                      }
+                    }}
+                  >
+                    {label}
+                    <span class="sr-only">查看完整释义</span>
+                  </button>
+                  <Sound text={item.word.name} />
+                  {allowMark && entry && <MarkButton entry={entry} compact />}
+                  {controls?.(item)}
+                </>
               )}
-              <button
-                class="row-body"
-                onClick={async () => {
-                  if (selection) selection.toggle(item.id)
-                  else {
-                    try {
-                      panel.value = { word: entry ?? (await hydrate([item]))[0] }
-                    } catch (e) {
-                      report(e)
-                    }
-                  }
-                }}
-              >
-                <span class="word-label">
-                  <b lang="en">{item.word.name}</b>
-                </span>
-                {gloss && (
-                  <span class="gloss">
-                    {gloss.prefix} {gloss.body}
-                  </span>
-                )}
-                {detail && <small class="detail">{detail(item)}</small>}
-              </button>
-              {!selection && <Sound text={item.word.name} />}
-              {controls?.(item)}
             </li>
           )
         })}

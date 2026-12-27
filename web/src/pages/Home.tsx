@@ -1,32 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowRight,
   ArrowUpRight,
+  Bookmark,
+  ChartNoAxesColumn,
   ChevronRight,
   Clock3,
-  Moon,
+  History,
   PencilLine,
   RefreshCw,
-  Sun,
-  Sunrise,
-  Sunset,
 } from 'lucide-preact'
+import { records } from '../learning/records'
 import { books } from '../data/catalog'
 import { dateKey, type Entry } from '../data/model'
 import { loadBook } from '../data/library'
 import { definitionRows } from '../data/dictionary'
 import { nextAction } from '../learning/session'
 import { busy, navigate, panel, progress, startNext, tick } from '../store'
-import { Cover, More, Sound } from '../ui/shared'
-import { period, Scenery } from '../ui/layout'
-import { motion } from '../ui/motion'
+import { Cover, Sound } from '../ui/shared'
+import { Scenery } from '../ui/layout'
 
-const timeOfDay = {
-  night: { title: '晚上好', Icon: Moon },
-  dawn: { title: '早上好', Icon: Sunrise },
-  day: { title: '下午好', Icon: Sun },
-  dusk: { title: '傍晚好', Icon: Sunset },
-}
 function DailyWord({ book, today }: { book: number; today: string }) {
   const [entry, setEntry] = useState<Entry>()
   const [error, setError] = useState(false)
@@ -63,7 +56,7 @@ function DailyWord({ book, today }: { book: number; today: string }) {
   }, [book, today, offset])
   const sense = entry && definitionRows(entry.word).senses[0]
   return (
-    <section class="daily desk-section">
+    <section class="daily">
       <div class="subhead">
         <h2>每日一词</h2>
         <button class="quiet" onClick={() => setOffset((n) => n + 1)}>
@@ -118,9 +111,8 @@ function CurrentBook({ index }: { index: number }) {
   const st = progress.value
   const count = st.cursor[index] || 0
   const book = books[index]
-  const percent = (100 * count) / book.total
   return (
-    <section class="current-book desk-section">
+    <section class="current-book" aria-label={st.chosen ? '当前词书' : '推荐词书'}>
       <button
         class="bound"
         onClick={() => {
@@ -130,53 +122,18 @@ function CurrentBook({ index }: { index: number }) {
         <Cover book={index} />
         <span class="sr-only">查看词书详情</span>
       </button>
-      <div class="book-details">
-        <div class="subhead">
-          <h2>{st.chosen ? '当前词书' : '推荐词书'}</h2>
-          <More onClick={() => navigate('books')}>切换词书</More>
-        </div>
-        <button
-          class="book-title"
-          onClick={() => {
-            panel.value = { book: index }
-          }}
-        >
-          {book.name}
-        </button>
-        <progress max={book.total} value={count} aria-label="词书学习进度" />
-        <div class="subhead">
-          <span>
-            {count.toLocaleString()} / {book.total.toLocaleString()} 词
-          </span>
-          <span>{Math.floor(percent)}%</span>
-        </div>
-      </div>
+      <button class="book-link" onClick={() => navigate('books')}>
+        <span>
+          <span class="book-title">{book.name}</span>
+          <small>
+            {st.chosen ? '已学 ' + count.toLocaleString() + ' / ' : '推荐词书 · '}
+            {book.total.toLocaleString()} 词
+          </small>
+        </span>
+        <span class="sr-only">切换词书</span>
+        <ChevronRight size={18} />
+      </button>
     </section>
-  )
-}
-
-function Amount({ value, goal }: { value: number; goal?: number }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const previous = useRef({ value, goal })
-  useLayoutEffect(() => {
-    const before = previous.current
-    previous.current = { value, goal }
-    const delta = value - before.value || (goal ?? 0) - (before.goal ?? 0)
-    if (!delta || !ref.current || motion() !== 'full') return
-    const animation = ref.current.animate(
-      [
-        { opacity: 0.48, transform: 'translateY(' + Math.sign(delta) * 8 + 'px)' },
-        { opacity: 1, transform: 'none' },
-      ],
-      { duration: 230, easing: 'cubic-bezier(.25,.86,.32,1.18)' },
-    )
-    return () => animation.cancel()
-  }, [value, goal])
-  return (
-    <span class="number" ref={ref}>
-      <b>{value}</b>
-      {goal !== undefined && <small>/ {goal}</small>}
-    </span>
   )
 }
 
@@ -184,99 +141,104 @@ export function Home() {
   const st = progress.value
   const now = new Date(tick.value)
   const day = dateKey(now)
-  const hour = now.getHours()
-  const { title, Icon } = timeOfDay[period(hour)]
-  const greeting = hour >= 10 && hour < 12 ? '上午好' : hour === 12 ? '中午好' : title
   const due = Object.values(st.due).filter((d) => d.at <= +now).length
   const { action, label } = nextAction(st, now, due)
   const learned = st.days[day] || 0
+  const remaining = Math.max(0, st.goal - learned)
+  const activeDays = records(st, 7, +now).filter((d) => d.active).length
+  const hold = useRef(0)
+  const cancelHold = () => clearTimeout(hold.current)
+  useEffect(() => cancelHold, [])
+  function beginHold(e: PointerEvent) {
+    cancelHold()
+    if (!e.isPrimary || e.button !== 0) return
+    hold.current = window.setTimeout(() => {
+      if (!panel.peek()) panel.value = 'duration'
+    }, 520)
+  }
   return (
     <main class="home">
       <section class="hero">
         <Scenery />
-        <div class="hero-content width">
-          <div class="greeting">
-            <div class="date">
-              <Icon size={19} />
-              <time dateTime={day}>
-                {now.getMonth() + 1} 月 {now.getDate()} 日
-              </time>
-              <span>星期{'日一二三四五六'[now.getDay()]}</span>
-            </div>
+        <div class="width">
+          <div class="measures">
+            <time class="date" dateTime={day}>
+              {now.getMonth() + 1} 月 {now.getDate()} 日　星期{'日一二三四五六'[now.getDay()]}
+            </time>
             <h1>
-              {greeting}
-              <span class="seal" aria-hidden="true">
-                词叶
-              </span>
+              {remaining ? (
+                <>
+                  {learned ? '还剩' : '今日计划'} <em>{remaining}</em> 词
+                </>
+              ) : (
+                <>
+                  今日已达标
+                  <span class="seal" aria-hidden="true">
+                    词叶
+                  </span>
+                </>
+              )}
             </h1>
+            <button
+              class="quiet goal-link"
+              onClick={() => {
+                panel.value = 'goal'
+              }}
+            >
+              今日已学{' '}
+              <span class="number">
+                <b>{learned}</b> / {st.goal}
+              </span>{' '}
+              词
+              <PencilLine size={15} />
+              <span class="sr-only">，调整目标</span>
+            </button>
           </div>
-          <div class="today">
-            <div class="measures">
-              <button
-                onClick={() => {
-                  panel.value = 'goal'
-                }}
-              >
-                <span>
-                  今日新学 <PencilLine size={14} />
-                </span>
-                <Amount value={learned} goal={st.goal} />
-                <span class="sr-only">词，调整目标</span>
-              </button>
-              <button onClick={() => navigate('review')}>
-                <span>
-                  待复习 <ChevronRight size={15} />
-                </span>
-                <Amount value={due} />
-              </button>
-              <button onClick={() => navigate('fuzzy')}>
-                <span>
-                  模糊单词 <ChevronRight size={15} />
-                </span>
-                <Amount value={Object.keys(st.fuzzy).length} />
-              </button>
-            </div>
-            <div class="hero-actions">
-              <button
-                class="primary launch"
-                data-act={action}
-                disabled={busy.value}
-                onClick={() => startNext(action)}
-                onPointerDown={beginHold}
-                onPointerUp={cancelHold}
-                onPointerCancel={cancelHold}
-                onPointerLeave={cancelHold}
-                onContextMenu={(e) => e.preventDefault()}
-              >
-                {busy.value ? '正在打开…' : label}
-                <ArrowRight size={21} />
-              </button>
-              <button
-                class="secondary"
-                onClick={() => {
-                  panel.value = 'duration'
-                }}
-              >
-                <Clock3 size={18} />
-                限时学习
-              </button>
-            </div>
+          <CurrentBook index={st.selected} />
+          <div class="hero-actions">
+            <button
+              class="primary launch"
+              data-act={action}
+              disabled={busy.value}
+              onClick={() => startNext(action)}
+              onPointerDown={beginHold}
+              onPointerUp={cancelHold}
+              onPointerCancel={cancelHold}
+              onPointerLeave={cancelHold}
+              onContextMenu={(e) => e.preventDefault()}
+            >
+              {busy.value ? '正在打开…' : label}
+              <ArrowRight size={19} />
+            </button>
+            <button
+              class="quiet"
+              onClick={() => {
+                panel.value = 'duration'
+              }}
+            >
+              <Clock3 size={17} />
+              限时学习
+            </button>
           </div>
         </div>
       </section>
       <div class="home-foot width">
-        <CurrentBook index={st.selected} />
+        <div class="home-links">
+          <button onClick={() => navigate('review')}>
+            <History size={18} /> 待复习 <small>{due} 词</small>
+            <ChevronRight size={16} />
+          </button>
+          <button onClick={() => navigate('fuzzy')}>
+            <Bookmark size={18} /> 模糊词 <small>{Object.keys(st.fuzzy).length} 词</small>
+            <ChevronRight size={16} />
+          </button>
+          <button class="quiet" onClick={() => navigate('stats')}>
+            <span>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '近七天暂无学习记录'}</span>
+            学习记录 <ChartNoAxesColumn size={17} />
+          </button>
+        </div>
         <DailyWord book={st.selected} today={day} />
       </div>
     </main>
   )
-}
-let held = 0
-function beginHold() {
-  held = window.setTimeout(() => {
-    panel.value = 'duration'
-  }, 520)
-}
-function cancelHold() {
-  clearTimeout(held)
 }

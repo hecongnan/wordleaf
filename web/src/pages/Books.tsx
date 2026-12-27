@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef } from 'preact/hooks'
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check } from 'lucide-preact'
 import { books } from '../data/catalog'
+import { useViewState } from '../ui/viewState'
 import { bookActionLabel } from '../learning/session'
 import { busy, chooseBook, panel, progress, tick } from '../store'
 import { canSwipe, claimSwipe } from '../ui/gestures'
@@ -45,14 +46,17 @@ function Volume({ id, shelf }: { id: number; shelf: readonly number[] }) {
             当前
           </span>
         )}
-        {count.toLocaleString()} / {book.total.toLocaleString()} 词
+        <small>
+          {count || current ? count.toLocaleString() + ' / ' : '未开始 · '}
+          {book.total.toLocaleString()} 词
+        </small>
       </span>
     </article>
   )
 }
 
 export function Books() {
-  const [filter, setFilter] = useState(0)
+  const [filter, setFilter] = useViewState('filter', 0)
   const current = progress.value.selected
   const shelf = [current, ...catalogue.filter((id) => id !== current)].filter(
     (id) => !filter || group(id) === filter,
