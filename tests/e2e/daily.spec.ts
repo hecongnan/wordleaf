@@ -259,3 +259,22 @@ test('用另一本书限时学习，保留每日词书和释义，只扣除新�
   await expect(page.locator('.study-progress')).toHaveAttribute('value', '2')
   await expect.poll(async () => (await local(page)).cursor).toEqual({ 0: 1, 1: 1 })
 })
+
+test('小屏能同时看到限时剩余时间和每日计划入口', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.clock.setFixedTime(time)
+  await setup(page)
+  await button(page, '限时学习').click()
+  await page.getByLabel('学习词书').selectOption('5')
+  await page.getByRole('button', { name: /^2 分钟/ }).click()
+  await button(page, '退出背词').click()
+  await button(page, '限时学习').click()
+  const timed = page.getByRole('button', { name: /继续限时学习.*新东方六级.*剩余 2:00/ })
+  await expect(timed).toBeInViewport({ ratio: 1 })
+  await expect(button(page, '按每日计划学习')).toBeInViewport({ ratio: 1 })
+  for (const node of [timed.locator('b'), timed.locator('time')]) {
+    await expect
+      .poll(() => node.evaluate((el) => el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)))
+      .toBeLessThan(1.1)
+  }
+})

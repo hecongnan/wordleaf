@@ -189,10 +189,28 @@ dialog::backdrop {
   border: 1px solid var(--rule);
   padding: 14px 18px;
 }
-.duration span {
+.duration > span {
   margin-left: auto;
   color: var(--muted);
   font-size: 0.9rem;
+}
+.duration b {
+  flex: none;
+}
+.duration-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-height: 620px) {
+  .duration-options {
+    gap: 8px;
+  }
+  .duration {
+    padding: 10px 14px;
+  }
 }
 .plain-list {
   list-style: none;

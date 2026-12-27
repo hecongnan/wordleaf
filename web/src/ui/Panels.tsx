@@ -76,7 +76,7 @@ function Duration() {
     timed && timed.targetMinutes ? Math.max(0, timed.targetMinutes * 60 - timed.elapsed) : 0
   return (
     <Dialog title="限时学习">
-      <div class="stack">
+      <div class="stack duration-options">
         <label class="setting">
           学习词书
           <select value={book} onChange={(e) => setBook(+e.currentTarget.value)}>
@@ -91,10 +91,13 @@ function Duration() {
         {timed && (
           <button class="duration" disabled={busy.value} onClick={() => launch({ resume: 'timed' })}>
             <b>继续限时学习</b>
-            <span>
-              {books[timed.book].title}
-              {seconds > 0 &&
-                ' · 剩余 ' + Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')}
+            <span class="duration-details">
+              <span>{books[timed.book].title}</span>
+              {seconds > 0 && (
+                <time dateTime={'PT' + seconds + 'S'}>
+                  剩余 {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+                </time>
+              )}
             </span>
             <ChevronRight size={17} />
           </button>
