@@ -719,3 +719,21 @@
     min-height: 42px;
   }
 }
+
+/* Avoid full-surface blur passes on touch devices during WebView startup. */
+@media (pointer: coarse) {
+  .home .painting .panorama {
+    filter: grayscale(1);
+  }
+  .eyebrow-pill,
+  .meta-chip {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ring-arc-glow {
+    display: none;
+  }
+  .liquid-wave {
+    animation-iteration-count: 1;
+  }
+}
