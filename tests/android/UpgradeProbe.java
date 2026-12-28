@@ -55,7 +55,7 @@ public final class UpgradeProbe extends Instrumentation {
             "})()}catch(error){return 'JS_ERROR:'+error.message}})()";
         runOnMainSync(() -> web.evaluateJavascript(wrapped, response::offer));
         String value = response.poll(8, TimeUnit.SECONDS);
-        if (value == null) throw new Exception("WebView evaluation timed out");
+        if (value == null) throw new Exception("WebView evaluation timed out: " + script.substring(0, Math.min(90, script.length())));
         if (value.startsWith("\"JS_ERROR:")) throw new Exception(value);
         return value;
     }

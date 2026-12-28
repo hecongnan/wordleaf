@@ -271,7 +271,7 @@ public final class MainActivity extends Activity {
             browser.setOnApplyWindowInsetsListener((view, insets) -> {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
                 float density = getResources().getDisplayMetrics().density;
-                insetScript = "['top','right','bottom','left'].forEach((s,i)=>document.documentElement.style.setProperty('--android-safe-'+s,[" +
+                insetScript = "['top','right','bottom','left'].forEach((s,i)=>document.documentElement?.style.setProperty('--android-safe-'+s,[" +
                     (safe.top / density) + "," + (safe.right / density) + "," +
                     (safe.bottom / density) + "," + (safe.left / density) + "][i]+'px'))";
                 applyInsets(view);
