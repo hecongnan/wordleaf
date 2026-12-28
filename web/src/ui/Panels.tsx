@@ -35,12 +35,12 @@ import { Dialog } from './shared'
 import { WordPanel } from './Definition'
 import { EntryList } from './EntryList'
 
-function Goal() {
+function Goal({ onBack }: { onBack?: () => void }) {
   const [goal, setGoal] = useState(progress.peek().goal)
   const learned = progress.value.days[dateKey()] || 0
   const valid = Number.isInteger(goal) && goal >= 1 && goal <= 200
   return (
-    <Dialog title="每日新词目标">
+    <Dialog title="每日新词目标" onBack={onBack}>
       <form
         class="stack"
         onSubmit={(e) => {
@@ -183,192 +183,221 @@ function History() {
   )
 }
 
-function Settings() {
+let returnToSettings = false
+function openFromSettings(target: 'backup' | 'about' | 'help' | 'legacy' | 'goal') {
+  returnToSettings = true
+  panel.value = target
+}
+
+export function SettingsContent({ inStudy }: { inStudy: boolean }) {
   const st = progress.value
   const prefs = st.settings
-  const inStudy = page.value === 'study'
   return (
-    <Dialog title={inStudy ? '背词设置' : '数据与设置'}>
-      <div class="settings">
-        <fieldset>
-          <legend>学习方式</legend>
-          <div class="segments">
-            <button aria-pressed={!prefs.precise} onClick={() => configure({ precise: false })}>
-              轻松模式
-            </button>
-            <button aria-pressed={prefs.precise} onClick={() => configure({ precise: true })}>
-              精确模式
-            </button>
-          </div>
-          <small>
-            {prefs.precise
-              ? '查看释义后选择回忆感受，FSRS 据此安排下次复习。'
-              : '点击查看释义，再点切换单词。'}
-          </small>
-          <button
-            class="setting"
-            onClick={() => {
-              panel.value = 'goal'
-            }}
-          >
-            每日新词目标{' '}
-            <span>
-              {st.goal} 词 <ChevronRight size={16} />
-            </span>
+    <div class="settings">
+      <fieldset>
+        <legend>学习方式</legend>
+        <div class="segments">
+          <button aria-pressed={!prefs.precise} onClick={() => configure({ precise: false })}>
+            轻松模式
           </button>
-          <label class="setting">
-            双击加入模糊单词
-            <input
-              type="checkbox"
-              role="switch"
-              checked={prefs.doubleTap}
-              onChange={() => configure({ doubleTap: !prefs.doubleTap })}
-            />
-          </label>
-          <small>
-            {prefs.doubleTap
-              ? '单击会稍等以识别双击。点底部按钮可立即翻卡。'
-              : '单击立即翻卡，点书签可标记模糊词。'}
-          </small>
-          <label class="setting">
-            始终显示音标
-            <input
-              type="checkbox"
-              role="switch"
-              checked={prefs.phonetic}
-              onChange={() => configure({ phonetic: !prefs.phonetic })}
-            />
-          </label>
-          <label class="setting">
-            自动朗读单词
-            <input
-              type="checkbox"
-              role="switch"
-              checked={prefs.autoSpeak}
-              onChange={() => configure({ autoSpeak: !prefs.autoSpeak })}
-            />
-          </label>
-          <div class="setting">
-            发音偏好
-            <div class="segments">
-              {(['US', 'GB'] as const).map((accent) => (
-                <button
-                  key={accent}
-                  aria-pressed={prefs.accent === accent}
-                  onClick={() => {
-                    configure({ accent })
-                    voice('Wordleaf', accent)
-                  }}
-                >
-                  {accent === 'US' ? '美式' : '英式'}
-                </button>
-              ))}
-            </div>
-          </div>
-          {!inStudy && <small>优先使用本机对应的离线英语语音。</small>}
-        </fieldset>
-        <details class="appearance" open={!inStudy}>
-          <summary>
-            外观与动效 <ChevronDown size={17} />
-          </summary>
-          <label class="setting">
-            山水场景
-            <select
-              value={prefs.scene}
-              onChange={(e) => configure({ scene: e.currentTarget.value as Preferences['scene'] })}
-            >
-              {Object.entries(scenes).map(([id, title]) => (
-                <option key={id} value={id}>
-                  {title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div class="setting">
-            动效
-            <div class="segments">
-              {(['full', 'simple', 'off'] as const).map((key, i) => (
-                <button
-                  key={key}
-                  aria-pressed={prefs.motion === key}
-                  onClick={() => configure({ motion: key })}
-                >
-                  {['完整', '简洁', '关闭'][i]}
-                </button>
-              ))}
-            </div>
-          </div>
-        </details>
-        <div class="setting-links">
-          {!inStudy && (
+          <button aria-pressed={prefs.precise} onClick={() => configure({ precise: true })}>
+            精确模式
+          </button>
+        </div>
+        <small>
+          {prefs.precise
+            ? '查看释义后选择回忆感受，FSRS 据此安排下次复习。'
+            : '点击查看释义，再点切换单词。'}
+        </small>
+        <button class="setting" onClick={() => openFromSettings('goal')}>
+          每日新词目标{' '}
+          <span>
+            {st.goal} 词 <ChevronRight size={16} />
+          </span>
+        </button>
+        <label class="setting">
+          听音模式（先听后看）
+          <input
+            type="checkbox"
+            role="switch"
+            checked={prefs.listening}
+            onChange={() => configure({ listening: !prefs.listening })}
+          />
+        </label>
+        <small>
+          {prefs.listening
+            ? '背词时先朗读并隐藏拼写，点击词卡同时揭晓单词与释义。'
+            : '直接显示英文单词，适合常规看词回忆。'}
+        </small>
+        <label class="setting">
+          双击加入模糊单词
+          <input
+            type="checkbox"
+            role="switch"
+            checked={prefs.doubleTap}
+            onChange={() => configure({ doubleTap: !prefs.doubleTap })}
+          />
+        </label>
+        <small>
+          {prefs.doubleTap
+            ? '单击会稍等以识别双击。点底部按钮可立即翻卡。'
+            : '单击立即翻卡，点书签可标记模糊词。'}
+        </small>
+        <label class="setting">
+          始终显示音标
+          <input
+            type="checkbox"
+            role="switch"
+            checked={prefs.phonetic}
+            onChange={() => configure({ phonetic: !prefs.phonetic })}
+          />
+        </label>
+        <label class="setting">
+          自动朗读单词
+          <input
+            type="checkbox"
+            role="switch"
+            checked={prefs.autoSpeak}
+            onChange={() => configure({ autoSpeak: !prefs.autoSpeak })}
+          />
+        </label>
+        <div class="setting">
+          朗读语速
+          <div class="segments">
             <button
+              aria-pressed={!prefs.slowSpeech}
               onClick={() => {
-                panel.value = 'backup'
+                configure({ slowSpeech: false })
+                voice('Wordleaf')
               }}
             >
-              <DatabaseBackup />
-              学习记录备份
-              <ChevronRight />
+              正常
             </button>
-          )}
-          {!inStudy && Object.keys(st.saved).length > 0 && (
             <button
+              aria-pressed={prefs.slowSpeech}
               onClick={() => {
-                panel.value = 'legacy'
+                configure({ slowSpeech: true })
+                voice('Wordleaf')
               }}
             >
-              <BookmarkCheck />
-              历史收藏
-              <ChevronRight />
+              慢速
             </button>
-          )}
-          <button
-            onClick={() => {
-              panel.value = 'help'
-            }}
+          </div>
+        </div>
+        <div class="setting">
+          发音偏好
+          <div class="segments">
+            {(['US', 'GB'] as const).map((accent) => (
+              <button
+                key={accent}
+                aria-pressed={prefs.accent === accent}
+                onClick={() => {
+                  configure({ accent })
+                  voice('Wordleaf', accent)
+                }}
+              >
+                {accent === 'US' ? '美式' : '英式'}
+              </button>
+            ))}
+          </div>
+        </div>
+        {!inStudy && <small>优先使用本机对应的离线英语语音。</small>}
+      </fieldset>
+      <details class="appearance" open={!inStudy}>
+        <summary>
+          外观与动效 <ChevronDown size={17} />
+        </summary>
+        <label class="setting">
+          山水场景
+          <select
+            value={prefs.scene}
+            onChange={(e) => configure({ scene: e.currentTarget.value as Preferences['scene'] })}
           >
-            <CircleHelp />
-            背词操作
+            {Object.entries(scenes).map(([id, title]) => (
+              <option key={id} value={id}>
+                {title}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div class="setting">
+          动效
+          <div class="segments">
+            {(['full', 'simple', 'off'] as const).map((key, i) => (
+              <button
+                key={key}
+                aria-pressed={prefs.motion === key}
+                onClick={() => configure({ motion: key })}
+              >
+                {['完整', '简洁', '关闭'][i]}
+              </button>
+            ))}
+          </div>
+        </div>
+      </details>
+      <div class="setting-links">
+        {!inStudy && (
+          <button onClick={() => openFromSettings('backup')}>
+            <DatabaseBackup />
+            学习记录备份
             <ChevronRight />
           </button>
-          {!inStudy && (
-            <button
-              onClick={() => {
-                panel.value = 'about'
-              }}
-            >
-              <Info />
-              关于词叶与联网说明
-              <ChevronRight />
-            </button>
-          )}
-          {!inStudy && android && (
-            <label class="setting">
-              打开时提醒新版本
-              <input
-                type="checkbox"
-                role="switch"
-                checked={prefs.checkUpdates}
-                onChange={() => configure({ checkUpdates: !prefs.checkUpdates })}
-              />
-            </label>
-          )}
-        </div>
+        )}
+        {!inStudy && Object.keys(st.saved).length > 0 && (
+          <button onClick={() => openFromSettings('legacy')}>
+            <BookmarkCheck />
+            历史收藏
+            <ChevronRight />
+          </button>
+        )}
+        <button onClick={() => openFromSettings('help')}>
+          <CircleHelp />
+          背词操作
+          <ChevronRight />
+        </button>
         {!inStudy && (
-          <small>
-            词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || version}
-          </small>
+          <button onClick={() => openFromSettings('about')}>
+            <Info />
+            关于词叶与联网说明
+            <ChevronRight />
+          </button>
+        )}
+        {!inStudy && android && (
+          <label class="setting">
+            打开时提醒新版本
+            <input
+              type="checkbox"
+              role="switch"
+              checked={prefs.checkUpdates}
+              onChange={() => configure({ checkUpdates: !prefs.checkUpdates })}
+            />
+          </label>
         )}
       </div>
+      {!inStudy && (
+        <small>
+          词叶 Wordleaf · {android ? 'Android' : 'Web'} v{android?.versionName() || version}
+        </small>
+      )}
+    </div>
+  )
+}
+
+function Settings() {
+  returnToSettings = false
+  const inStudy = page.value === 'study'
+  return (
+    <Dialog title={inStudy ? '背词设置' : '数据与设置'} wide={!inStudy}>
+      <SettingsContent inStudy={inStudy} />
     </Dialog>
   )
 }
 
-function Legacy() {
+function Legacy({ onBack }: { onBack?: () => void }) {
   const st = progress.value
   const items = Object.entries(st.saved).map(([key, word]) => ({ key, id: key, word }))
   return (
-    <Dialog title="历史收藏">
+    <Dialog title="历史收藏" onBack={onBack}>
       <button
         class="subtle wide"
         onClick={() => {
@@ -389,9 +418,9 @@ function Legacy() {
   )
 }
 
-function Help() {
+function Help({ onBack }: { onBack?: () => void }) {
   return (
-    <Dialog title="背词操作">
+    <Dialog title="背词操作" onBack={onBack}>
       <dl class="help">
         <dt>查看和切换</dt>
         <dd>点词卡看释义，再点进入下一词。向右滑回看，向左滑前进。点顶端进度可跳回已看过的单词。</dd>
@@ -400,15 +429,15 @@ function Help() {
         <dt>发音</dt>
         <dd>长按单词或英文例句，或点击扬声器朗读。</dd>
         <dt>键盘操作</dt>
-        <dd>空格或 → 前进，← 回看，M 标记，S 或 V 朗读，数字 1 至 4 评分，Esc 退出。</dd>
+        <dd>空格或 → 前进，← 回看，M 标记，K 标熟，S 或 V 朗读，数字 1 至 4 评分，Esc 退出。</dd>
       </dl>
     </Dialog>
   )
 }
 
-function About() {
+function About({ onBack }: { onBack?: () => void }) {
   return (
-    <Dialog title="关于词叶">
+    <Dialog title="关于词叶" onBack={onBack}>
       <div class="stack">
         <h3>本地数据</h3>
         <p>词书与学习记录保存在当前设备。换机前可在「学习记录备份」导出进度。</p>
@@ -447,13 +476,22 @@ function About() {
 
 export function Panels() {
   const open = panel.value
-  if (!open) return null
+  if (!open) {
+    returnToSettings = false
+    return null
+  }
+  const backToSettings = returnToSettings
+    ? () => {
+        returnToSettings = false
+        panel.value = 'settings'
+      }
+    : undefined
   if (open === 'menu') return <Drawer />
   if (open === 'settings') return <Settings />
-  if (open === 'backup') return <Backup />
+  if (open === 'backup') return <Backup onBack={backToSettings} />
   if (open === 'history') return <History />
-  if (open === 'goal') return <Goal />
-  if (open === 'legacy') return <Legacy />
+  if (open === 'goal') return <Goal onBack={backToSettings} />
+  if (open === 'legacy') return <Legacy onBack={backToSettings} />
   if (open === 'duration') return <Duration />
   if (open === 'timeUp')
     return (
@@ -474,8 +512,8 @@ export function Panels() {
         </div>
       </Dialog>
     )
-  if (open === 'help') return <Help />
-  if (open === 'about') return <About />
+  if (open === 'help') return <Help onBack={backToSettings} />
+  if (open === 'about') return <About onBack={backToSettings} />
   if ('word' in open) return <WordPanel entry={open.word} update={open.update} />
   if ('book' in open) return <BookInfo id={open.book} shelf={open.shelf} />
   const restart = 'restart' in open

@@ -1,9 +1,16 @@
+import { signal } from '@preact/signals'
 import { android } from './storage'
 import type { Preferences } from '../data/model'
 
+export const speaking = signal(false)
+
 let playId = 0
 let playing: 'system' | 'browser' | undefined
+let clearTimer = 0
+
 export function stopSpeaking() {
+  clearTimeout(clearTimer)
+  speaking.value = false
   if (!playing) return
   playId++
   if (playing === 'system') android?.stopSpeaking?.()
@@ -15,11 +22,16 @@ export async function speak(
   text: string,
   accent: Preferences['accent'],
   report: (message: string) => void,
+  rate = 0.93,
 ) {
   stopSpeaking()
   const id = playId
   if (android?.speakEnglish?.(text, accent) ?? android?.speak?.(text)) {
     playing = 'system'
+    speaking.value = true
+    clearTimer = window.setTimeout(() => {
+      if (id === playId) speaking.value = false
+    }, Math.min(3500, Math.max(900, text.length * 80)))
     return
   }
   const synth = window.speechSynthesis
@@ -44,9 +56,16 @@ export async function speak(
   const line = new SpeechSynthesisUtterance(text)
   line.voice = voice
   line.lang = voice.lang
-  line.rate = 0.93
+  line.rate = rate
+  speaking.value = true
+  line.onend = () => {
+    if (id === playId) speaking.value = false
+  }
   line.onerror = (e) => {
-    if (id === playId && !['canceled', 'interrupted'].includes(e.error)) report('无法播放这段英语。')
+    if (id === playId) {
+      speaking.value = false
+      if (!['canceled', 'interrupted'].includes(e.error)) report('无法播放这段英语。')
+    }
   }
   synth.speak(line)
 }

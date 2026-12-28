@@ -5,8 +5,10 @@ import {
   Bookmark,
   BookmarkCheck,
   Check,
+  CheckCheck,
   ChevronDown,
   Ellipsis,
+  Headphones,
   Volume2,
   X,
 } from 'lucide-preact'
@@ -17,12 +19,14 @@ import { preview, ratings } from '../learning/schedule'
 import { dailyRemaining, nextAction, reviewTarget } from '../learning/session'
 import { Definition, phonetic } from '../ui/Definition'
 import { useCardGestures } from '../ui/gestures'
+import { speaking } from '../platform/audio'
 import {
   busy,
   exitStudy,
   goPrevious,
   launch,
   mark,
+  masterWord,
   navigate,
   page,
   panel,
@@ -110,6 +114,7 @@ export function Study() {
   const longTitle = entry && entry.word.name.length >= 13
   const revealed = s.revealed
   const old = s.position < s.completed
+  const listening = st.settings.listening && !revealed && !old
   const precise = st.settings.precise && !!entry
   const rating = precise && revealed && !old
   const marked = entry && !!st.fuzzy[wordId(entry.key, entry.word.name)]
@@ -156,7 +161,7 @@ export function Study() {
     read: voice,
   })
   useEffect(() => {
-    if (entry && st.settings.autoSpeak && !old) voice(entry.word.name)
+    if (entry && (st.settings.autoSpeak || st.settings.listening) && !old) voice(entry.word.name)
   }, [id])
   useLayoutEffect(() => {
     const host = sheet.current
@@ -179,6 +184,7 @@ export function Study() {
       else if (!entry) return
       else if (key === ' ' || key === 'enter' || key === 'arrowright') flip()
       else if (key === 'm') toggleMark(entry, item)
+      else if (key === 'k' && revealed && !old) masterWord()
       else if (key === 's' || key === 'v') voice(entry.word.name)
       else if (rating && /^[1-4]$/.test(key)) flip(ratings[Number(key) - 1].grade)
       else return
@@ -213,7 +219,7 @@ export function Study() {
   )
   const speak = entry && (
     <button
-      class="icon read-word"
+      class={'icon read-word' + (speaking.value ? ' is-speaking' : '')}
       data-control
       aria-label="朗读单词"
       title="朗读单词"
@@ -223,7 +229,7 @@ export function Study() {
       <Volume2 size={20} />
     </button>
   )
-  const showPhonetic = read && (revealed || st.settings.phonetic)
+  const showPhonetic = read && (revealed || (st.settings.phonetic && !listening))
   return (
     <main class={'study' + (precise ? ' precise' : '')} id="dialog" aria-label="背词">
       <header class="study-top">
@@ -267,22 +273,49 @@ export function Study() {
         <section id="sheet" ref={sheet} tabIndex={-1} {...gestures} aria-label="单词卡">
           <div class="sheet-inner" key={id}>
             <div class="card-content" data-transition={transition.peek()}>
-              <button class="headword" data-say={entry.word.name} aria-describedby="tap-help">
-                <span
-                  class={longTitle ? 'focus-word extended' : 'focus-word'}
-                  lang="en"
-                  style={longTitle ? { '--letters': entry.word.name.length } : undefined}
-                >
-                  {entry.word.name}
-                </span>
-              </button>
-              {(showPhonetic || precise) && (
+              {listening ? (
+                <div class="listen-prompt">
+                  <button
+                    class={'listen-veil' + (speaking.value ? ' is-speaking' : '')}
+                    data-control
+                    aria-label="再听一遍"
+                    onClick={() => voice(entry.word.name)}
+                  >
+                    <Headphones size={26} />
+                  </button>
+                  <p class="listen-hint">听音辨义 · 点击卡片查看拼写与释义</p>
+                </div>
+              ) : (
+                <button class="headword" data-say={entry.word.name} aria-describedby="tap-help">
+                  <span
+                    class={longTitle ? 'focus-word extended' : 'focus-word'}
+                    lang="en"
+                    style={longTitle ? { '--letters': entry.word.name.length } : undefined}
+                  >
+                    {entry.word.name}
+                  </span>
+                </button>
+              )}
+              {(showPhonetic || (precise && !listening)) && (
                 <div class="pronunciation" data-say={entry.word.name}>
                   {showPhonetic && <span class="ipa">/{read}/</span>}
-                  {precise && speak}
+                  {precise && !listening && speak}
                 </div>
               )}
               {revealed && <Definition word={entry.word} study />}
+              {revealed && !old && (
+                <div class="master-bar">
+                  <button
+                    class="quiet master-btn"
+                    data-control
+                    aria-keyshortcuts="K"
+                    onClick={masterWord}
+                  >
+                    <CheckCheck size={15} />
+                    已掌握，不再提醒
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -327,6 +360,32 @@ export function Study() {
               >
                 查看本组记录
               </button>
+            )}
+          </div>
+        )}
+        {entry && (
+          <div class="study-shortcuts" aria-hidden="true">
+            <span>
+              <kbd>Space</kbd> {revealed ? '下一个' : '看释义'}
+            </span>
+            <span>
+              <kbd>←</kbd> 回看
+            </span>
+            <span>
+              <kbd>S</kbd> 朗读
+            </span>
+            <span>
+              <kbd>M</kbd> 模糊
+            </span>
+            {rating && (
+              <span>
+                <kbd>1-4</kbd> 评分
+              </span>
+            )}
+            {revealed && !old && (
+              <span>
+                <kbd>K</kbd> 标熟
+              </span>
             )}
           </div>
         )}

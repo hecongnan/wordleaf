@@ -40,19 +40,19 @@
 .shelves {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px 18px;
-  margin: 22px 0 28px;
+  gap: 20px 16px;
+  margin: 20px 0 26px;
 }
 .volume {
   display: flex;
   flex-direction: column;
   position: relative;
-  gap: 10px;
+  gap: 8px;
 }
 .volume-object {
   position: relative;
   width: 100%;
-  aspect-ratio: 4 / 4.3;
+  aspect-ratio: 4 / 3.7;
   isolation: isolate;
   display: block;
   z-index: 1;
@@ -618,6 +618,44 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 0.82rem;
   line-height: 1.5;
 }
+.recent-box {
+  max-width: 440px;
+  margin: 0 auto 20px;
+  padding: 12px 14px 14px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--rule);
+}
+.recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.recent-head .quiet {
+  min-height: 28px;
+  font-size: 0.78rem;
+  padding-inline: 6px;
+}
+.recent-chip,
+.suggest-chip {
+  min-height: 34px;
+  padding: 4px 12px;
+  font-size: 0.86rem;
+  border-radius: 999px;
+}
+.suggest-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  box-shadow: var(--card-shadow);
+}
 .more-list {
   margin: 20px auto;
   display: flex;
@@ -819,11 +857,34 @@ input[type='checkbox'] {
   box-shadow: var(--card-shadow);
 }
 .columns {
+  position: relative;
   display: flex;
   gap: 4px;
   padding: 4px 0 2px;
 }
+.columns::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 148px;
+  pointer-events: none;
+  background-image: repeating-linear-gradient(
+    to top,
+    transparent 0,
+    transparent calc(25% - 1px),
+    var(--rule) calc(25% - 1px),
+    var(--rule) 25%
+  );
+  border-bottom: 1px solid var(--rule);
+}
+.columns.bars-30::before {
+  height: 128px;
+}
 .columns button {
+  position: relative;
+  z-index: 1;
   flex: 1 0 38px;
   flex-direction: column;
   color: var(--muted);
@@ -833,9 +894,12 @@ input[type='checkbox'] {
   gap: 6px;
 }
 .columns button[aria-pressed='true'] {
-  background: var(--tint);
+  background: rgba(51, 85, 255, 0.06);
   color: var(--primary);
   font-weight: 600;
+}
+:root[data-scene='night'] .columns button[aria-pressed='true'] {
+  background: rgba(122, 151, 255, 0.12);
 }
 .columns button:focus-visible {
   outline-offset: -2px;
@@ -848,14 +912,6 @@ input[type='checkbox'] {
   gap: 4px;
   width: 100%;
   height: 148px;
-  border-bottom: 1px solid var(--rule);
-  background-image: repeating-linear-gradient(
-    to top,
-    transparent 0,
-    transparent calc(25% - 1px),
-    var(--rule) calc(25% - 1px),
-    var(--rule) 25%
-  );
   font-variant-numeric: tabular-nums;
 }
 .bars-7 .bar {
@@ -887,6 +943,171 @@ input[type='checkbox'] {
   background: var(--surface-subtle);
   color: var(--muted);
   font-size: 0.84rem;
+}
+
+/* 12-week Heatmap Card */
+.heat-card,
+.forecast-card {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: var(--card-shadow);
+}
+.forecast-card {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+.streak-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.streak-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 550;
+}
+.streak-pill.is-active {
+  background: var(--tint);
+  color: var(--primary);
+}
+.heatmap {
+  margin-top: 12px;
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.heat-cell {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--surface-subtle);
+}
+.heat-cell.lv-1 {
+  background: rgba(51, 85, 255, 0.2);
+}
+.heat-cell.lv-2 {
+  background: rgba(51, 85, 255, 0.42);
+}
+.heat-cell.lv-3 {
+  background: rgba(51, 85, 255, 0.68);
+}
+.heat-cell.lv-4 {
+  background: var(--primary);
+}
+:root[data-scene='night'] .heat-cell.lv-1 {
+  background: rgba(122, 151, 255, 0.22);
+}
+:root[data-scene='night'] .heat-cell.lv-2 {
+  background: rgba(122, 151, 255, 0.44);
+}
+:root[data-scene='night'] .heat-cell.lv-3 {
+  background: rgba(122, 151, 255, 0.7);
+}
+
+/* 7-day Review Forecast & Mastery Breakdown */
+.forecast-bars {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 12px;
+}
+.forecast-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.forecast-val {
+  min-height: 15px;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.forecast-col.is-today .forecast-val {
+  color: var(--primary);
+  font-weight: 600;
+}
+.forecast-track {
+  width: 100%;
+  height: 52px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid var(--rule);
+}
+.forecast-track i {
+  width: 10px;
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--rule-strong);
+}
+.forecast-col.is-today .forecast-track i {
+  background: var(--primary);
+}
+.forecast-col small {
+  font-size: 0.72rem;
+  color: var(--subtle);
+  white-space: nowrap;
+}
+.mastery-wrap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  gap: 8px;
+}
+.mastery-bar {
+  display: flex;
+  height: 6px;
+  border-radius: 99px;
+  overflow: hidden;
+  gap: 2px;
+  background: var(--surface-subtle);
+}
+.mastery-bar i {
+  display: block;
+  height: 100%;
+}
+.m-fresh {
+  background: var(--rule-strong);
+}
+.m-growing {
+  background: rgba(51, 85, 255, 0.48);
+}
+.m-mastered {
+  background: var(--primary);
+}
+:root[data-scene='night'] .m-growing {
+  background: rgba(122, 151, 255, 0.5);
+}
+.mastery-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mastery-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mastery-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
 }
 
 .book-stats {

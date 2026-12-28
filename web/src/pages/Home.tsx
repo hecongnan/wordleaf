@@ -6,6 +6,7 @@ import {
   Bookmark,
   ChartNoAxesColumn,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock3,
   History,
@@ -59,10 +60,13 @@ function DailyWord({ book, today }: { book: number; today: string }) {
   const sense = entry && definitionRows(entry.word).senses[0]
   return (
     <section class="daily">
-      <div class="subhead">
+      <div class="daily-head">
         <h2>每日一词</h2>
-        <button class="quiet" onClick={() => setOffset((n) => n + 1)}>
-          <RefreshCw size={14} />
+        <span class="dot-sep" aria-hidden="true">
+          ·
+        </span>
+        <button class="quiet daily-swap" onClick={() => setOffset((n) => n + 1)}>
+          <RefreshCw size={13} />
           {error ? '重试' : '换一个'}
         </button>
       </div>
@@ -71,7 +75,7 @@ function DailyWord({ book, today }: { book: number; today: string }) {
       ) : (
         entry && (
           <div key={entry.key} class="daily-content">
-            <div class="line">
+            <div class="daily-word-row">
               <button
                 lang="en"
                 class="daily-title"
@@ -82,16 +86,16 @@ function DailyWord({ book, today }: { book: number; today: string }) {
                 {entry.word.name}
               </button>
               <Sound text={entry.word.name} />
-              <span class="daily-gloss">
-                {sense ? (
-                  <>
-                    <i>{sense.prefix}</i> {sense.body}
-                  </>
-                ) : (
-                  entry.word.trans[0]
-                )}
-              </span>
             </div>
+            <p class="daily-gloss">
+              {sense ? (
+                <>
+                  <i>{sense.prefix}</i> {sense.body}
+                </>
+              ) : (
+                entry.word.trans[0]
+              )}
+            </p>
             <button
               lang="en"
               class="daily-line"
@@ -100,7 +104,7 @@ function DailyWord({ book, today }: { book: number; today: string }) {
               }}
             >
               <span>{entry.word.example?.[0] || '查看词条'}</span>
-              <ArrowUpRight size={15} />
+              <ArrowUpRight size={14} />
             </button>
           </div>
         )
@@ -109,34 +113,39 @@ function DailyWord({ book, today }: { book: number; today: string }) {
   )
 }
 
-function CurrentBook({ index }: { index: number }) {
+function EyebrowBook({ index, now, day }: { index: number; now: Date; day: string }) {
   const st = progress.value
   const count = st.cursor[index] || 0
   const book = books[index]
   return (
-    <section class="current-book" aria-label={st.chosen ? '当前词书' : '推荐词书'}>
+    <div class="eyebrow-pill" aria-label={st.chosen ? '当前词书' : '推荐词书'}>
       <button
-        class="bound book-badge"
+        class="bound eyebrow-icon"
         title="查看词书详情"
         onClick={() => {
           panel.value = { book: index }
         }}
       >
-        <BookOpen size={19} aria-hidden="true" />
+        <BookOpen size={14} aria-hidden="true" />
         <span class="sr-only">查看词书详情</span>
       </button>
+      <time class="date" dateTime={day}>
+        {now.getMonth() + 1}月{now.getDate()}日
+      </time>
+      <span class="dot-sep" aria-hidden="true">
+        ·
+      </span>
       <button class="book-link" onClick={() => navigate('books')}>
-        <span class="book-meta">
-          <span class="book-title">{book.name}</span>
-          <small>
-            {st.chosen ? '已学 ' + count.toLocaleString() + ' / ' : '推荐词书 · '}
-            {book.total.toLocaleString()}&nbsp;词
+        <span class="book-title">{book.name}</span>
+        {st.chosen && (
+          <small class="eyebrow-count">
+            {count.toLocaleString()}/{book.total.toLocaleString()}
           </small>
-        </span>
+        )}
         <span class="sr-only">切换词书</span>
-        <ChevronRight size={17} />
+        <ChevronDown size={14} />
       </button>
-    </section>
+    </div>
   )
 }
 
@@ -148,7 +157,15 @@ export function Home() {
   const { action, label } = nextAction(st, now, due)
   const learned = st.days[day] || 0
   const remaining = Math.max(0, st.goal - learned)
+  const ratio = st.goal > 0 ? Math.min(1, learned / st.goal) : 1
+  const radius = 58
+  const circumference = 2 * Math.PI * radius
+  const dashOffset = circumference * (1 - ratio)
+  const tipAngle = (ratio * 360 - 90) * (Math.PI / 180)
+  const tipX = 64 + radius * Math.cos(tipAngle)
+  const tipY = 64 + radius * Math.sin(tipAngle)
   const activeDays = records(st, 7, +now).filter((d) => d.active).length
+  const fuzzyCount = Object.keys(st.fuzzy).length
   const hold = useRef(0)
   const cancelHold = () => clearTimeout(hold.current)
   useEffect(() => cancelHold, [])
@@ -163,45 +180,103 @@ export function Home() {
     <main class="home">
       <section class="hero">
         <Scenery />
-        <div class="home-wrap">
-          <div class="measures">
-            <time class="date" dateTime={day}>
-              {now.getMonth() + 1} 月 {now.getDate()} 日 · 星期{'日一二三四五六'[now.getDay()]}
-            </time>
-            <h1>
-              {remaining ? (
-                <>
-                  {learned ? '还剩' : '今日计划'} <em>{remaining}</em> 词
-                </>
-              ) : (
-                <>
-                  今日已达标
-                  <span class="done-badge" aria-hidden="true">
-                    <Check size={15} />
-                  </span>
-                </>
-              )}
-            </h1>
-            <div class="goal-bar">
-              <progress value={Math.min(st.goal, learned)} max={st.goal} aria-hidden="true" />
-              <button
-                class="quiet goal-link"
-                onClick={() => {
-                  panel.value = 'goal'
-                }}
-              >
-                今日已学{' '}
-                <span class="number">
-                  <b>{learned}</b> / {st.goal}
-                </span>{' '}
-                词
-                <PencilLine size={14} />
-                <span class="sr-only">，调整目标</span>
-              </button>
-            </div>
-          </div>
+        <div class="home-stage">
+          <EyebrowBook index={st.selected} now={now} day={day} />
 
-          <CurrentBook index={st.selected} />
+          <div class="measures">
+            <div
+              class={'progress-ring' + (ratio > 0 ? ' is-lit' : '') + (!remaining ? ' is-done' : '')}
+              style={{ '--lit': ratio.toFixed(3) }}
+            >
+              {/* Bulletproof circular liquid vessel */}
+              <div class="liquid-vessel" aria-hidden="true">
+                <div class="liquid-level" style={{ transform: 'translateY(' + (100 - (ratio <= 0 ? 5 : ratio >= 1 ? 100 : 8 + ratio * 86)) + '%)' }}>
+                  <svg class="liquid-wave liquid-wave-back" viewBox="0 0 240 16" preserveAspectRatio="none">
+                    <path d="M0,8 Q30,2 60,8 T120,8 T180,8 T240,8 L240,16 L0,16 Z" />
+                  </svg>
+                  <svg class="liquid-wave liquid-wave-front" viewBox="0 0 240 16" preserveAspectRatio="none">
+                    <path class="wave-fill" d="M0,8 Q30,14 60,8 T120,8 T180,8 T240,8 L240,16 L0,16 Z" />
+                    <path class="wave-crest" fill="none" d="M0,8 Q30,14 60,8 T120,8 T180,8 T240,8" />
+                  </svg>
+                  <div class="liquid-body" />
+                </div>
+              </div>
+
+              {/* Outer illuminated progress ring (strict SVG kebab-case for Preact) */}
+              <svg class="ring-svg" viewBox="0 0 128 128" aria-hidden="true">
+                <defs>
+                  <linearGradient id="wl-arc-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--ring-lit-start)" />
+                    <stop offset="100%" stop-color="var(--ring-lit-end)" />
+                  </linearGradient>
+                </defs>
+                <circle class="ring-track" cx="64" cy="64" r={radius} />
+                {ratio > 0 && (
+                  <g class="ring-lit-group">
+                    <circle
+                      class="ring-arc-glow"
+                      cx="64"
+                      cy="64"
+                      r={radius}
+                      transform="rotate(-90 64 64)"
+                      stroke-dasharray={circumference}
+                      stroke-dashoffset={dashOffset}
+                    />
+                    <circle
+                      class="ring-arc"
+                      cx="64"
+                      cy="64"
+                      r={radius}
+                      stroke="url(#wl-arc-grad)"
+                      transform="rotate(-90 64 64)"
+                      stroke-dasharray={circumference}
+                      stroke-dashoffset={dashOffset}
+                    />
+                    {ratio < 1 && (
+                      <>
+                        <circle class="ring-tip-halo" cx={tipX} cy={tipY} r="5.5" />
+                        <circle class="ring-tip" cx={tipX} cy={tipY} r="2.6" />
+                      </>
+                    )}
+                  </g>
+                )}
+              </svg>
+              <div class="ring-center">
+                {!remaining && (
+                  <span class="done-badge" aria-hidden="true">
+                    <Check size={18} />
+                  </span>
+                )}
+                <h1>
+                  {remaining ? (
+                    <>
+                      <span class="ring-prefix">{learned ? '还剩' : '今日计划'}</span>{' '}
+                      <span class="ring-value">
+                        <em>{remaining}</em> <span class="ring-unit">词</span>
+                      </span>
+                    </>
+                  ) : (
+                    <span class="ring-done-label">今日已达标</span>
+                  )}
+                </h1>
+              </div>
+            </div>
+
+            <button
+              class="quiet goal-link"
+              onClick={() => {
+                panel.value = 'goal'
+              }}
+            >
+              今日已学{' '}
+              <span class="number">
+                <b>{learned}</b> / {st.goal}
+              </span>{' '}
+              词
+              <PencilLine size={13} />
+              <span class="sr-only">，调整目标</span>
+            </button>
+          </div>
 
           <div class="hero-actions">
             <button
@@ -218,43 +293,48 @@ export function Home() {
               {busy.value ? '正在打开…' : label}
               <ArrowRight size={17} />
             </button>
-            <button
-              class="secondary timed-btn"
-              onClick={() => {
-                panel.value = 'duration'
-              }}
-            >
-              <Clock3 size={16} />
-              限时学习
-            </button>
           </div>
+
+          <nav class="home-meta-links" aria-label="快捷入口">
+            <div class="meta-chip-row">
+              <button
+                class="meta-chip"
+                onClick={() => {
+                  panel.value = 'duration'
+                }}
+              >
+                <Clock3 size={14} class="chip-icon" />
+                <span>限时学习</span>
+                <ChevronRight size={13} class="chip-arrow" />
+              </button>
+              <button
+                class={'meta-chip' + (due > 0 ? ' has-badge' : '')}
+                onClick={() => navigate('review')}
+              >
+                <History size={14} class="chip-icon" />
+                <span>
+                  待复习 <b class={due > 0 ? 'accent-num' : undefined}>{due}</b> 词
+                </span>
+                <ChevronRight size={13} class="chip-arrow" />
+              </button>
+              <button class="meta-chip" onClick={() => navigate('fuzzy')}>
+                <Bookmark size={14} class="chip-icon" />
+                <span>
+                  模糊词 <b>{fuzzyCount}</b> 词
+                </span>
+                <ChevronRight size={13} class="chip-arrow" />
+              </button>
+            </div>
+            <button class="meta-chip stats-chip" onClick={() => navigate('stats')}>
+              <ChartNoAxesColumn size={14} class="chip-icon" />
+              <span>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '近七天暂无学习记录'}</span>
+              <ChevronRight size={13} class="chip-arrow" />
+            </button>
+          </nav>
         </div>
       </section>
 
-      <div class="home-wrap home-foot">
-        <div class="home-links">
-          <button class="stat-pill" onClick={() => navigate('review')}>
-            <span class="stat-pill-head">
-              <History size={16} />
-              <span>待复习</span>
-            </span>
-            <strong class={due > 0 ? 'accent-num' : undefined}>{due} 词</strong>
-          </button>
-          <button class="stat-pill" onClick={() => navigate('fuzzy')}>
-            <span class="stat-pill-head">
-              <Bookmark size={16} />
-              <span>模糊词</span>
-            </span>
-            <strong>{Object.keys(st.fuzzy).length} 词</strong>
-          </button>
-          <button class="stat-pill wide-pill" onClick={() => navigate('stats')}>
-            <span class="stat-pill-head">
-              <ChartNoAxesColumn size={16} />
-              <span>学习记录</span>
-            </span>
-            <small>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '近七天暂无学习记录'}</small>
-          </button>
-        </div>
+      <div class="home-stage home-foot">
         <DailyWord book={st.selected} today={day} />
       </div>
     </main>

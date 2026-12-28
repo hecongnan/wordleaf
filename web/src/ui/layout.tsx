@@ -227,46 +227,8 @@ export function Scenery() {
   const current = selected === 'auto' ? period(new Date(tick.value).getHours()) : selected
   return (
     <div class="painting" aria-hidden="true">
-      <div class={'panorama live ' + current}>
-        <div class="atmo-orb" />
-        <svg class="mist-ridges" viewBox="0 0 1200 280" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="wl-ridge-far" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--atmo-ridge-1)" />
-              <stop offset="100%" stopColor="transparent" />
-            </linearGradient>
-            <linearGradient id="wl-ridge-mid" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--atmo-ridge-2)" />
-              <stop offset="92%" stopColor="transparent" />
-            </linearGradient>
-            <linearGradient id="wl-ridge-near" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--atmo-ridge-3)" />
-              <stop offset="100%" stopColor="transparent" />
-            </linearGradient>
-          </defs>
-          <path
-            class="ridge-far"
-            fill="url(#wl-ridge-far)"
-            d="M0,185 C160,126 320,152 490,104 C665,54 815,116 995,68 C1085,44 1152,62 1200,76 L1200,280 L0,280 Z"
-          />
-          <path
-            class="ridge-contour"
-            fill="none"
-            d="M420,122 C600,66 765,118 965,72 C1065,49 1140,62 1200,76"
-          />
-          <path
-            class="ridge-mid"
-            fill="url(#wl-ridge-mid)"
-            d="M0,214 C195,168 380,204 590,154 C795,105 975,162 1200,118 L1200,280 L0,280 Z"
-          />
-          <path
-            class="ridge-near"
-            fill="url(#wl-ridge-near)"
-            d="M0,242 C240,210 470,236 730,198 C935,168 1085,204 1200,184 L1200,280 L0,280 Z"
-          />
-        </svg>
-        <div class="atmo-veil" />
-      </div>
+      <div class={'panorama live ' + current} />
+      <div class="painting-veil" />
     </div>
   )
 }

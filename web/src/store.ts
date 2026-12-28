@@ -21,6 +21,7 @@ import {
   alignDaily,
   dayStats,
   learningPlan,
+  masterCurrentItem,
   nextAction,
   previous,
   pruneFuzzySession,
@@ -97,7 +98,8 @@ export function report(error: unknown) {
   notify(error instanceof Error ? error.message : '操作失败，请重试。')
 }
 export function voice(text: string, accent = progress.peek().settings.accent) {
-  speak(text, accent, notify).catch(() => notify('发音暂时不可用。'))
+  const rate = progress.peek().settings.slowSpeech ? 0.72 : 0.93
+  speak(text, accent, notify, rate).catch(() => notify('发音暂时不可用。'))
 }
 
 let saveTimer = 0
@@ -395,6 +397,17 @@ export function step(grade?: Grade, skip = false) {
   if (action !== 'revealed') stopSpeaking()
   transition.value = action === 'revealed' ? 'reveal' : 'forward'
   changed(st.session.position === st.session.items.length)
+}
+export function masterWord() {
+  if (expireSession()) return
+  const st = progress.peek()
+  if (!st.session || busy.peek()) return
+  trackTime()
+  if (!masterCurrentItem(st)) return
+  stopSpeaking()
+  transition.value = 'forward'
+  changed(st.session.position === st.session.items.length)
+  notify('已标熟，90 天内不再提醒')
 }
 export async function goPrevious() {
   const s = progress.peek().session

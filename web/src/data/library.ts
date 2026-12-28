@@ -201,3 +201,41 @@ export function search(query: string, selected: number): SearchResult[] {
     (a, b) => a.score - b.score || a.word.name.length - b.word.name.length,
   )
 }
+
+function editDistance(a: string, b: string, limit: number) {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1
+  const prev = new Array<number>(b.length + 1)
+  const curr = new Array<number>(b.length + 1)
+  for (let j = 0; j <= b.length; j++) prev[j] = j
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i
+    let rowMin = i
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1
+      const val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost)
+      curr[j] = val
+      if (val < rowMin) rowMin = val
+    }
+    if (rowMin > limit) return limit + 1
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j]
+  }
+  return prev[b.length]
+}
+
+export function suggest(query: string, limit = 5): string[] {
+  const q = normalize(query)
+  if (!/^[a-z]{3,24}$/.test(q)) return []
+  const maxDist = q.length >= 6 ? 2 : 1
+  const best = new Map<string, number>()
+  for (const data of loaded.values()) {
+    for (const head of data.heads.keys()) {
+      if (head === q || best.has(head) || head.includes(' ')) continue
+      const d = editDistance(q, head, maxDist)
+      if (d <= maxDist) best.set(head, d)
+    }
+  }
+  return [...best.entries()]
+    .sort((a, b) => a[1] - b[1] || Math.abs(a[0].length - q.length) - Math.abs(b[0].length - q.length))
+    .slice(0, limit)
+    .map(([word]) => word)
+}

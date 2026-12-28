@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { Bookmark, BookmarkCheck, Check, Undo2, Volume2, X } from 'lucide-preact'
+import { ArrowLeft, Bookmark, BookmarkCheck, Check, Undo2, Volume2, X } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { wordId, type Entry } from '../data/model'
 import { busy, mark, navigate, notice, panel, progress, undoNotice, voice } from '../store'
@@ -63,7 +63,7 @@ const coverMotifs = [
   // 0: 英语四级词汇 — 「四」阶基石 + 大字水印 4
   (
     <>
-      <text x="184" y="132" textAnchor="end" class="motif-glyph">
+      <text x="184" y="132" text-anchor="end" class="motif-glyph">
         4
       </text>
       <rect x="74" y="148" width="126" height="62" rx="4" class="motif-back" />
@@ -76,7 +76,7 @@ const coverMotifs = [
   // 1: 英语六级词汇 — 「六」边形晶体结构 + 水印 6
   (
     <>
-      <text x="184" y="134" textAnchor="end" class="motif-glyph">
+      <text x="184" y="134" text-anchor="end" class="motif-glyph">
         6
       </text>
       <polygon points="146,56 184,78 184,122 146,144 108,122 108,78" class="motif-back" />
@@ -88,7 +88,7 @@ const coverMotifs = [
   // 2: 考研英语词汇 — 「研」字暗纹 + 登峰启明星
   (
     <>
-      <text x="186" y="126" textAnchor="end" class="motif-glyph motif-cn">
+      <text x="186" y="126" text-anchor="end" class="motif-glyph motif-cn">
         研
       </text>
       <path d="M150,42 L153,51 L162,54 L153,57 L150,66 L147,57 L138,54 L147,51 Z" class="motif-dot" />
@@ -100,7 +100,7 @@ const coverMotifs = [
   // 3: 英语专四词汇 — 「T4」+ 专业英语四线格与笔尖
   (
     <>
-      <text x="186" y="114" textAnchor="end" class="motif-glyph motif-code">
+      <text x="186" y="114" text-anchor="end" class="motif-glyph motif-code">
         T4
       </text>
       <path d="M58,136 H200 M58,152 H200 M58,168 H200 M58,184 H200" class="motif-line" fill="none" />
@@ -112,7 +112,7 @@ const coverMotifs = [
   // 4: 英语专八词汇 — 「8」双环 + 八芒罗盘星（博大词海）
   (
     <>
-      <text x="184" y="132" textAnchor="end" class="motif-glyph">
+      <text x="184" y="132" text-anchor="end" class="motif-glyph">
         8
       </text>
       <circle cx="148" cy="100" r="40" class="motif-back" />
@@ -142,7 +142,7 @@ const coverMotifs = [
   (
     <>
       <rect x="20" y="12" width="168" height="186" rx="8" class="motif-frame" fill="none" />
-      <text x="176" y="124" textAnchor="end" class="motif-glyph motif-cn">
+      <text x="176" y="124" text-anchor="end" class="motif-glyph motif-cn">
         宝
       </text>
       <polygon points="146,56 174,78 146,126 118,78" class="motif-back" />
@@ -196,7 +196,9 @@ export function Dialog({
   children,
   title,
   drawer = false,
-}: Content & { title: string; drawer?: boolean }) {
+  wide = false,
+  onBack,
+}: Content & { title: string; drawer?: boolean; wide?: boolean; onBack?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const close = () => {
     if (!busy.peek()) panel.value = null
@@ -209,7 +211,7 @@ export function Dialog({
   }, [])
   return (
     <dialog
-      class={drawer ? 'drawer' : 'panel'}
+      class={drawer ? 'drawer' : wide ? 'panel panel-wide' : 'panel'}
       ref={ref}
       aria-label={title}
       onCancel={(e) => {
@@ -229,7 +231,14 @@ export function Dialog({
       }}
     >
       <header class="panel-head">
-        <h2>{title}</h2>
+        <div class="panel-title-wrap">
+          {onBack && (
+            <button class="icon panel-back" aria-label="返回设置" onClick={onBack}>
+              <ArrowLeft size={18} />
+            </button>
+          )}
+          <h2>{title}</h2>
+        </div>
         <button class="icon" aria-label="关闭弹窗" onClick={close}>
           <X />
         </button>

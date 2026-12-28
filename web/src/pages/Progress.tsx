@@ -1,6 +1,12 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { ArrowRight, ChevronDown } from 'lucide-preact'
-import { records } from '../learning/records'
+import {
+  heatmap,
+  masteryBreakdown,
+  records,
+  reviewForecast,
+  streakInfo,
+} from '../learning/records'
 import { books } from '../data/catalog'
 import { useViewState } from '../ui/viewState'
 import { plan } from '../learning/schedule'
@@ -130,6 +136,12 @@ export function Stats() {
   const studied = books
     .map((book, i) => ({ ...book, id: i, count: st.cursor[i] || 0 }))
     .filter((b) => b.count || b.id === st.selected)
+  const streak = streakInfo(st, now)
+  const heat = heatmap(st, 16, now)
+  const forecast = reviewForecast(st.due, now)
+  const forecastMax = Math.max(1, ...forecast.map((b) => b.count))
+  const forecastTotal = forecast.reduce((s, b) => s + b.count, 0)
+  const mastery = masteryBreakdown(st.due)
   return (
     <main class="content stats">
       <Heading
@@ -206,8 +218,75 @@ export function Stats() {
           <p role="status">
             {current.date} · 新学 {current.learned} 词 · 复习 {current.reviews} 次
           </p>
+
+          <div class="heat-card">
+            <div class="chart-head">
+              <h2>近 16 周打卡</h2>
+              <div class="streak-tags">
+                <span class={'streak-pill' + (streak.current > 0 ? ' is-active' : '')}>
+                  连续 {streak.current} 天
+                </span>
+                <small>累计 {streak.totalActive} 天</small>
+              </div>
+            </div>
+            <div class="heatmap" role="img" aria-label={'近 16 周学习打卡，连续 ' + streak.current + ' 天'}>
+              {heat.map((d) => (
+                <span
+                  key={d.key}
+                  class={'heat-cell lv-' + d.level}
+                  title={d.date + ' · 新学 ' + d.learned + ' 词 · 复习 ' + d.reviews + ' 次'}
+                />
+              ))}
+            </div>
+          </div>
         </section>
         <section class="book-stats">
+          <div class="forecast-card">
+            <div class="chart-head">
+              <h2>未来 7 天复习</h2>
+              <small>{forecastTotal ? '共 ' + forecastTotal + ' 词' : '暂无待复习'}</small>
+            </div>
+            <div class="forecast-bars">
+              {forecast.map((b, i) => (
+                <div key={i} class={'forecast-col' + (i === 0 && b.count > 0 ? ' is-today' : '')}>
+                  <span class="forecast-val">{b.count || ''}</span>
+                  <span class="forecast-track">
+                    <i style={{ height: (b.count / forecastMax) * 100 + '%' }} />
+                  </span>
+                  <small>{b.label}</small>
+                </div>
+              ))}
+            </div>
+            {mastery.total > 0 && (
+              <div class="mastery-wrap">
+                <div class="mastery-bar" aria-label="词汇掌握分布">
+                  {mastery.fresh > 0 && (
+                    <i class="m-fresh" style={{ width: (mastery.fresh / mastery.total) * 100 + '%' }} />
+                  )}
+                  {mastery.growing > 0 && (
+                    <i class="m-growing" style={{ width: (mastery.growing / mastery.total) * 100 + '%' }} />
+                  )}
+                  {mastery.mastered > 0 && (
+                    <i
+                      class="m-mastered"
+                      style={{ width: (mastery.mastered / mastery.total) * 100 + '%' }}
+                    />
+                  )}
+                </div>
+                <div class="mastery-legend">
+                  <span>
+                    <i class="m-fresh" /> 初记 {mastery.fresh}
+                  </span>
+                  <span>
+                    <i class="m-growing" /> 巩固 {mastery.growing}
+                  </span>
+                  <span>
+                    <i class="m-mastered" /> 掌握 {mastery.mastered}
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
           <h2>词书进度</h2>
           {studied.map(({ name, id, count, total }) => (
             <button

@@ -7,7 +7,7 @@
   --tint: #eef2ff;
   --ink: #18181b;
   --muted: #5c6370;
-  --subtle: #68707d;
+  --subtle: #606876;
   --primary: #3355ff;
   --primary-hover: #2545e8;
   --inverse: #ffffff;
@@ -33,6 +33,11 @@
   --word:
     -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --example: var(--sans);
+  --art-dawn: url(/dawn.webp);
+  --art-day: url(/day.webp);
+  --art-dusk: url(/dusk.webp);
+  --art-night: url(/night.webp);
+  --art-ink: url(/InkMist.webp);
   --top: max(var(--android-safe-top, 0px), env(safe-area-inset-top, 0px));
   --bottom: max(var(--android-safe-bottom, 0px), env(safe-area-inset-bottom, 0px));
   --left: max(var(--android-safe-left, 0px), env(safe-area-inset-left, 0px));

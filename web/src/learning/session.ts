@@ -346,6 +346,36 @@ export function advance(st: Progress, grade?: Grade, now = Date.now()) {
   return fresh ? 'completed' : 'revisited'
 }
 
+export function masterCurrentItem(st: Progress, now = Date.now()) {
+  const s = st.session
+  const item = s?.items[s.position]
+  if (!s || !item || s.position !== s.completed) return false
+  reconcilePaused(st, item)
+  const { key, prior, occupied } = reviewTarget(st, item)
+  if (!occupied) {
+    if (item.originalKey && item.originalKey !== key && prior && prior === st.due[item.originalKey]) {
+      delete st.due[item.originalKey]
+    }
+    st.due[key] = {
+      word: item.word,
+      interval: 90,
+      at: now + 90 * 86400000,
+      studiedAt: now,
+      memory: prior?.memory,
+      streak: Math.max(3, (prior?.streak ?? 0) + 1),
+    }
+  }
+  if (item.kind === 'learn') {
+    const today = dateKey(new Date(now))
+    st.cursor[s.book] = Math.min(books[s.book].total, (st.cursor[s.book] || 0) + 1)
+    st.days[today] = Math.min(Number.MAX_SAFE_INTEGER, (st.days[today] || 0) + 1)
+  } else dayStats(st, now).reviews++
+  s.position++
+  s.completed = Math.max(s.completed, s.position)
+  s.revealed = false
+  return true
+}
+
 export function addMark(st: Progress, entry: Entry, item?: StudyItem, now = Date.now()) {
   const { key, word } = entry
   const id = wordId(key, word.name)

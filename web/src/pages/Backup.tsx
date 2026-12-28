@@ -11,7 +11,7 @@ import { Dialog } from '../ui/shared'
 
 type Preview = { name: string; progress: Progress; undo?: boolean }
 
-export function Backup() {
+export function Backup({ onBack }: { onBack?: () => void } = {}) {
   const input = useRef<HTMLInputElement>(null)
   const [undo, setUndo] = useState<Progress>()
   const [snapshot, setSnapshot] = useState<Progress>()
@@ -78,7 +78,7 @@ export function Backup() {
   }
   const data = preview?.progress
   return (
-    <Dialog title={preview ? '恢复预览' : '学习记录备份'}>
+    <Dialog title={preview ? '恢复预览' : '学习记录备份'} onBack={preview ? undefined : onBack}>
       <input
         hidden
         type="file"

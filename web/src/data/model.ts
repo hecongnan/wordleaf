@@ -51,9 +51,11 @@ export const preferences = z.object({
   scene: z.enum(['auto', 'dawn', 'day', 'dusk', 'night']).default('auto'),
   motion: z.enum(['full', 'simple', 'off']).default('full'),
   precise: z.boolean().default(false),
+  listening: z.boolean().default(false),
   doubleTap: z.boolean().default(false),
   phonetic: z.boolean().default(false),
   autoSpeak: z.boolean().default(false),
+  slowSpeech: z.boolean().default(false),
   accent: z.enum(['US', 'GB']).default('US'),
   checkUpdates: z.boolean().default(true),
 })

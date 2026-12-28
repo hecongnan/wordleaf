@@ -2,14 +2,40 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { ArrowRight, Globe2, Search as Magnifier, X } from 'lucide-preact'
 import { books } from '../data/catalog'
 import { definitionRows, hasChinese } from '../data/dictionary'
-import { loadBook, search, type SearchResult } from '../data/library'
+import { loadBook, search, suggest, type SearchResult } from '../data/library'
 import { bookOf, normalize, onlineQuery, type Entry } from '../data/model'
 import { lookup } from '../platform/dictionary'
 import { panel, progress, searchQuery } from '../store'
 import { WordLabel } from '../ui/EntryList'
 import { Empty, Heading, MarkButton, Sound } from '../ui/shared'
 
-function Result({ entry, update }: { entry: SearchResult; update?: (result: Entry) => void }) {
+const RECENT_KEY = 'wordleaf-recent'
+function loadRecent(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]')
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, 8) : []
+  } catch {
+    return []
+  }
+}
+function saveRecent(list: string[]) {
+  try {
+    if (list.length) localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 8)))
+    else localStorage.removeItem(RECENT_KEY)
+  } catch {
+    /* ignore private storage restrictions */
+  }
+}
+
+function Result({
+  entry,
+  update,
+  onPick,
+}: {
+  entry: SearchResult
+  update?: (result: Entry) => void
+  onPick?: (name: string) => void
+}) {
   const { word } = entry
   const { senses, related } = definitionRows(word)
   const gloss = senses[0]
@@ -18,6 +44,7 @@ function Result({ entry, update }: { entry: SearchResult; update?: (result: Entr
       <button
         class="row-body"
         onClick={() => {
+          onPick?.(word.name)
           panel.value = { word: entry, update }
         }}
       >
@@ -98,6 +125,16 @@ export function Search() {
   const [error, setError] = useState(0)
   const [limit, setLimit] = useState(15)
   const [retry, setRetry] = useState(0)
+  const [recent, setRecent] = useState<string[]>(loadRecent)
+  function remember(word: string) {
+    const clean = word.trim()
+    if (!clean) return
+    setRecent((prev) => {
+      const next = [clean, ...prev.filter((w) => w.toLowerCase() !== clean.toLowerCase())].slice(0, 8)
+      saveRecent(next)
+      return next
+    })
+  }
   useLayoutEffect(() => {
     input.current?.focus()
   }, [])
@@ -127,6 +164,10 @@ export function Search() {
   const results = useMemo(() => (term === q ? search(q, selected) : []), [term, q, selected, ready])
   const searching = term !== q || ready + error < books.length
   const exact = results.length > 0 && normalize(results[0].word.name) === q
+  const suggestions = useMemo(
+    () => (!searching && q && results.length === 0 ? suggest(q) : []),
+    [searching, q, results.length, ready],
+  )
   return (
     <main class="content narrow search-page">
       <Heading>搜索单词</Heading>
@@ -150,8 +191,10 @@ export function Search() {
               e.preventDefault()
               searchQuery.value = ''
             }
-            if (e.key === 'Enter' && !e.isComposing && results.length && !searching)
+            if (e.key === 'Enter' && !e.isComposing && results.length && !searching) {
+              remember(results[0].word.name)
               panel.value = { word: results[0] }
+            }
           }}
         />
         {searchQuery.value && (
@@ -170,6 +213,35 @@ export function Search() {
       {!q ? (
         <Empty title="查词典">
           <p>七本词书可离线查询，更多英文词条可在线查找。</p>
+          {recent.length > 0 && (
+            <div class="recent-box">
+              <div class="recent-head">
+                <small>最近查词</small>
+                <button
+                  class="quiet"
+                  onClick={() => {
+                    saveRecent([])
+                    setRecent([])
+                  }}
+                >
+                  清空
+                </button>
+              </div>
+              <div class="actions centered">
+                {recent.map((word) => (
+                  <button
+                    key={word}
+                    class="secondary recent-chip"
+                    onClick={() => {
+                      searchQuery.value = word
+                    }}
+                  >
+                    {word}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div class="actions centered">
             {['previous', 'costume', '遇见'].map((word) => (
               <button
@@ -202,11 +274,29 @@ export function Search() {
               </button>
             )}
           </div>
+          {suggestions.length > 0 && (
+            <div class="suggest-box">
+              <small>你是不是要找</small>
+              <div class="actions">
+                {suggestions.map((word) => (
+                  <button
+                    key={word}
+                    class="subtle suggest-chip"
+                    onClick={() => {
+                      searchQuery.value = word
+                    }}
+                  >
+                    {word}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {onlineQuery.test(q) && !searching && !exact && <Online key={q} query={q} />}
           {results.length > 0 && (
             <ul class="word-list">
               {results.slice(0, limit).map((entry) => (
-                <Result key={entry.key} entry={entry} />
+                <Result key={entry.key} entry={entry} onPick={remember} />
               ))}
             </ul>
           )}
