@@ -17,7 +17,7 @@ function Volume({ id, shelf }: { id: number; shelf: readonly number[] }) {
   const count = st.cursor[id] || 0
   const current = st.chosen && st.selected === id
   return (
-    <article class="volume">
+    <article class={'volume' + (current ? ' is-current' : '')}>
       <button
         class="volume-object"
         aria-haspopup="dialog"
@@ -27,30 +27,31 @@ function Volume({ id, shelf }: { id: number; shelf: readonly number[] }) {
       >
         <span class="endpaper">
           <b>{book.name}</b>
-          <span>{book.description}</span>
+          <span class="endpaper-desc">{book.description}</span>
           <span class="inside-action">
             {bookActionLabel(st, id, new Date(tick.value))}
             <ArrowUpRight size={14} />
           </span>
           <progress value={count} max={book.total} aria-label="学习进度" />
         </span>
-        {current && <span class="ribbon" style={{ right: 10 + (64 * count) / book.total + '%' }} />}
         <Cover book={id} />
         <span class="sr-only">已学 {count} 词，查看详情</span>
       </button>
-      <div class="shelf-line" />
-      <span class="shelf-caption">
-        {current && (
-          <span>
-            <Check size={15} />
-            当前
-          </span>
-        )}
-        <small>
-          {count || current ? count.toLocaleString() + ' / ' : '未开始 · '}
-          {book.total.toLocaleString()} 词
-        </small>
-      </span>
+      <div class="shelf-caption">
+        <div class="shelf-meta">
+          {current && (
+            <span class="current-tag">
+              <Check size={12} />
+              当前
+            </span>
+          )}
+          <small>
+            {count || current ? count.toLocaleString() + ' / ' : '未开始 · '}
+            {book.total.toLocaleString()}&nbsp;词
+          </small>
+        </div>
+        <progress value={count} max={book.total} aria-hidden="true" />
+      </div>
     </article>
   )
 }
@@ -139,9 +140,12 @@ export function BookInfo({ id, shelf = catalogue }: { id: number; shelf?: readon
         </div>
         <h3 aria-live="polite">{info.name}</h3>
         <p>{info.description}</p>
-        <small>
-          已学 {count.toLocaleString()} / {info.total.toLocaleString()} 词
-        </small>
+        <div class="book-info-progress">
+          <progress value={count} max={info.total} aria-hidden="true" />
+          <small>
+            已学 {count.toLocaleString()} / {info.total.toLocaleString()} 词
+          </small>
+        </div>
       </div>
       <button class="primary wide" data-act="learn" disabled={busy.value} onClick={() => chooseBook(id)}>
         {bookActionLabel(progress.value, id, new Date(tick.value))} <ArrowRight size={18} />

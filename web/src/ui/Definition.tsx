@@ -169,47 +169,49 @@ export function WordPanel({
   return (
     <Dialog title="单词详情">
       <div class="word-detail">
-        <h3 lang="en">{word.name}</h3>
-        {initial.editions && (
-          <label class="setting">
-            释义来源
-            <select
-              value={entry.key}
-              onChange={(e) => {
-                const next = initial.editions!.find((d) => d.key === e.currentTarget.value)!
-                setEntry(next)
-                setWord(next.word)
-              }}
-            >
-              {initial.editions.map((d) => (
-                <option key={d.key} value={d.key}>
-                  {books[bookOf(d.key)].name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <div class="sounds">
-          {word.ukphone && (
-            <span>
-              {word.online ? '音标' : '英'} /{word.ukphone}/ <Sound text={word.name} accent="GB" />
-            </span>
-          )}
-          {word.usphone && (
-            <span>
-              美 /{word.usphone}/ <Sound text={word.name} accent="US" />
-            </span>
-          )}
-          {!word.ukphone && !word.usphone && <Sound text={word.name} />}
-        </div>
-        {isOnline(entry.key) && !hasChinese(word.trans[0]) && (
-          <div class="actions">
-            <button class="subtle" onClick={retry} disabled={translating}>
-              {translating ? '正在翻译…' : '重试翻译释义'}
-            </button>
-            <small role="status">{message}</small>
+        <div class="word-detail-head">
+          <h3 lang="en">{word.name}</h3>
+          <div class="sounds">
+            {word.ukphone && (
+              <span>
+                {word.online ? '音标' : '英'} /{word.ukphone}/ <Sound text={word.name} accent="GB" />
+              </span>
+            )}
+            {word.usphone && (
+              <span>
+                美 /{word.usphone}/ <Sound text={word.name} accent="US" />
+              </span>
+            )}
+            {!word.ukphone && !word.usphone && <Sound text={word.name} />}
           </div>
-        )}
+          {initial.editions && (
+            <label class="setting detail-edition">
+              释义来源
+              <select
+                value={entry.key}
+                onChange={(e) => {
+                  const next = initial.editions!.find((d) => d.key === e.currentTarget.value)!
+                  setEntry(next)
+                  setWord(next.word)
+                }}
+              >
+                {initial.editions.map((d) => (
+                  <option key={d.key} value={d.key}>
+                    {books[bookOf(d.key)].name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {isOnline(entry.key) && !hasChinese(word.trans[0]) && (
+            <div class="actions">
+              <button class="subtle" onClick={retry} disabled={translating}>
+                {translating ? '正在翻译…' : '重试翻译释义'}
+              </button>
+              <small role="status">{message}</small>
+            </div>
+          )}
+        </div>
         <Definition word={word} key={entry.key} />
         {memory && recall !== undefined && (
           <details class="memory">
@@ -225,7 +227,9 @@ export function WordPanel({
             </p>
           </details>
         )}
-        <MarkButton entry={{ key: entry.key, word }} />
+        <div class="word-detail-foot">
+          <MarkButton entry={{ key: entry.key, word }} />
+        </div>
       </div>
     </Dialog>
   )

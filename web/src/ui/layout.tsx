@@ -1,4 +1,3 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowLeft,
   BookOpen,
@@ -19,54 +18,49 @@ import { motion } from './motion'
 import type { Preferences } from '../data/model'
 import { android } from '../platform/storage'
 
-const routes = [
-  { id: 'home', label: '首页', icon: House },
-  { id: 'review', label: '复习', icon: RotateCcw },
-  { id: 'books', label: '词书架', icon: BookOpen },
-  { id: 'fuzzy', label: '模糊单词', icon: Bookmark },
-  { id: 'stats', label: '学习统计', icon: ChartNoAxesColumn },
+const navGroups = [
+  {
+    title: '学习',
+    items: [
+      { id: 'home', label: '首页', icon: House },
+      { id: 'review', label: '复习', icon: RotateCcw },
+    ],
+  },
+  {
+    title: '词库与记录',
+    items: [
+      { id: 'books', label: '词书架', icon: BookOpen },
+      { id: 'fuzzy', label: '模糊单词', icon: Bookmark },
+      { id: 'stats', label: '学习统计', icon: ChartNoAxesColumn },
+    ],
+  },
 ] as const
 
-function Navigation({ mobile = false }: { mobile?: boolean }) {
+function NavGroups({ mobile = false }: { mobile?: boolean }) {
   const current = page.value
-  const marker = useRef<HTMLSpanElement>(null)
-  const previous = useRef<HTMLElement | null>(null)
-  useLayoutEffect(() => {
-    if (mobile) return
-    const active = marker.current
-    const from = previous.current
-    const to = active?.parentElement
-    previous.current = to ?? null
-    if (!active || !from || !to || motion() !== 'full' || !to.offsetWidth) return
-    const dx = from.offsetLeft - to.offsetLeft + (from.offsetWidth - to.offsetWidth) / 2
-    const animation = active.animate(
-      [
-        { transform: 'translateX(' + dx + 'px) scaleX(' + from.offsetWidth / to.offsetWidth + ')' },
-        { transform: 'none' },
-      ],
-      { duration: 195, easing: 'cubic-bezier(.22,.8,.28,1)' },
-    )
-    return () => animation.cancel()
-  }, [current, mobile])
   return (
-    <nav class={mobile ? 'menu-list' : 'navbar desktop'} aria-label="主导航">
-      {routes.map(({ id, label, icon: Icon }) => (
-        <button
-          key={id}
-          class="nav-link"
-          aria-current={current === id ? 'page' : undefined}
-          onClick={() => navigate(id)}
-        >
-          {mobile && <Icon />}
-          {mobile ? pages[id] : label}
-          {!mobile && current === id && <span ref={marker} class="nav-marker" aria-hidden="true" />}
-        </button>
+    <nav class={mobile ? 'sidebar-nav' : 'sidebar-nav'} aria-label="主导航">
+      {navGroups.map((group) => (
+        <div key={group.title} class={mobile ? 'menu-list' : 'nav-group'}>
+          <span class="nav-group-label">{group.title}</span>
+          {group.items.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              class={mobile ? undefined : 'nav-link'}
+              aria-current={current === id ? 'page' : undefined}
+              onClick={() => navigate(id)}
+            >
+              <Icon />
+              <span>{mobile ? pages[id] : label}</span>
+            </button>
+          ))}
+        </div>
       ))}
     </nav>
   )
 }
 
-function SceneSwitch() {
+function SceneSwitch({ labeled = false }: { labeled?: boolean }) {
   const scene = progress.value.settings.scene
   const natural = period(new Date(tick.value).getHours())
   const night = (scene === 'auto' ? natural : scene) === 'night'
@@ -75,12 +69,13 @@ function SceneSwitch() {
   const title = night ? '切换到日间' : '切换到夜间'
   return (
     <button
-      class="icon scene-switch"
-      aria-label={title}
+      class={labeled ? 'nav-link scene-switch' : 'icon scene-switch'}
+      aria-label={labeled ? undefined : title}
       title={title}
       onClick={() => configure({ scene: followClock ? 'auto' : target })}
     >
-      {night ? <Sun size={20} /> : <Moon size={20} />}
+      {night ? <Sun size={labeled ? 18 : 20} /> : <Moon size={labeled ? 18 : 20} />}
+      {labeled && <span>{title}</span>}
     </button>
   )
 }
@@ -96,66 +91,92 @@ export function Header() {
   const from = history.state?.from
 
   return (
-    <header class={'masthead width' + (home ? '' : ' inner-page')}>
-      <Brand />
-      {!home && (
-        <div class="mobile mobile-heading">
-          <button
-            class="icon"
-            aria-label={!from || from === 'home' ? '返回首页' : '返回上一页'}
-            onClick={back}
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <h1>{pages[current]}</h1>
+    <>
+      {/* Desktop minimalist grouped left sidebar */}
+      <aside class="sidebar desktop" aria-label="侧边导航">
+        <div class="sidebar-top">
+          <Brand />
         </div>
-      )}
-      <Navigation />
-      <div class="mast-actions">
-        <SceneSwitch />
         <button
-          class={'icon search-link' + (current === 'search' ? ' desktop' : '')}
-          aria-label="搜索单词"
+          class="sidebar-search"
           aria-keyshortcuts="Control+k Meta+k"
           title="搜索单词 (Ctrl K)"
           onClick={openSearch}
         >
           <Search />
-          <span class="desktop">搜索单词</span>
+          <span>搜索单词</span>
+          <kbd aria-hidden="true">Ctrl K</kbd>
         </button>
-        <button
-          class="icon desktop"
-          aria-label="数据与设置"
-          title="数据与设置"
-          onClick={() => {
-            panel.value = 'settings'
-          }}
-        >
-          <Settings />
-        </button>
-        <button
-          class="icon mobile"
-          aria-label="导航菜单"
-          aria-haspopup="dialog"
-          onClick={() => {
-            panel.value = 'menu'
-          }}
-        >
-          <Menu />
-        </button>
-      </div>
-    </header>
+        <NavGroups />
+        <div class="sidebar-foot">
+          <SceneSwitch labeled />
+          <button
+            class="nav-link"
+            aria-label="数据与设置"
+            title="数据与设置"
+            onClick={() => {
+              panel.value = 'settings'
+            }}
+          >
+            <Settings />
+            <span>数据与设置</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile compact top bar */}
+      <header class={'masthead mobile' + (home ? ' is-home' : ' inner-page')}>
+        <Brand />
+        {!home && (
+          <div class="mobile mobile-heading">
+            <button
+              class="icon"
+              aria-label={!from || from === 'home' ? '返回首页' : '返回上一页'}
+              onClick={back}
+            >
+              <ArrowLeft size={20} />
+            </button>
+            <h1>{pages[current]}</h1>
+          </div>
+        )}
+        <div class="mast-actions">
+          <SceneSwitch />
+          {current !== 'search' && (
+            <button
+              class="icon search-link"
+              aria-label="搜索单词"
+              aria-keyshortcuts="Control+k Meta+k"
+              title="搜索单词 (Ctrl K)"
+              onClick={openSearch}
+            >
+              <Search size={20} />
+            </button>
+          )}
+          <button
+            class="icon mobile"
+            aria-label="导航菜单"
+            aria-haspopup="dialog"
+            onClick={() => {
+              panel.value = 'menu'
+            }}
+          >
+            <Menu size={20} />
+          </button>
+        </div>
+      </header>
+    </>
   )
 }
 
 export function Drawer() {
   return (
     <Dialog title="导航" drawer>
-      <Navigation mobile />
+      <NavGroups mobile />
       <div class="menu-list menu-more">
+        <span class="nav-group-label">其他</span>
         <button onClick={() => navigate('search')}>
           <Search />
-          搜索单词
+          <span>搜索单词</span>
         </button>
         <button
           onClick={() => {
@@ -163,7 +184,7 @@ export function Drawer() {
           }}
         >
           <Settings />
-          数据与设置
+          <span>数据与设置</span>
         </button>
         <button
           onClick={() => {
@@ -171,7 +192,7 @@ export function Drawer() {
           }}
         >
           <CircleHelp />
-          背词操作
+          <span>背词操作</span>
         </button>
       </div>
     </Dialog>
@@ -180,10 +201,10 @@ export function Drawer() {
 
 export const scenes = {
   auto: '随时间',
-  dawn: '晨雾青山',
-  day: '晴山远黛',
-  dusk: '暮色归舟',
-  night: '月下松林',
+  dawn: '晨雾微蓝',
+  day: '素白晴明',
+  dusk: '暖石薄暮',
+  night: '静夜深灰',
 }
 export function period(hour: number) {
   return hour < 5 || hour >= 20 ? 'night' : hour < 10 ? 'dawn' : hour < 17 ? 'day' : 'dusk'
@@ -203,37 +224,49 @@ export function theme(prefs: Preferences, date: Date) {
 
 export function Scenery() {
   const selected = progress.value.settings.scene
-  const artwork = selected === 'auto' ? period(new Date(tick.value).getHours()) : selected
-  const [current, setCurrent] = useState(artwork)
-  const previous = useRef<string>('')
-  const layer = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (artwork === current) return
-    const image = new Image()
-    image.onload = () => {
-      previous.current = motion() === 'full' ? current : ''
-      setCurrent(artwork)
-    }
-    image.src = getComputedStyle(document.documentElement)
-      .getPropertyValue('--art-' + artwork)
-      .trim()
-      .replace(/^url\(["']?|["']?\)$/g, '')
-    return () => {
-      image.onload = null
-    }
-  }, [artwork, current])
+  const current = selected === 'auto' ? period(new Date(tick.value).getHours()) : selected
   return (
     <div class="painting" aria-hidden="true">
-      {previous.current && (
-        <div ref={layer} class={'panorama ' + previous.current} key={'old-' + previous.current} />
-      )}
-      <div
-        class={'panorama live ' + current}
-        key={current}
-        onAnimationEnd={(event) => {
-          if (event.target === event.currentTarget && layer.current) layer.current.hidden = true
-        }}
-      />
+      <div class={'panorama live ' + current}>
+        <div class="atmo-orb" />
+        <svg class="mist-ridges" viewBox="0 0 1200 280" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="wl-ridge-far" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--atmo-ridge-1)" />
+              <stop offset="100%" stopColor="transparent" />
+            </linearGradient>
+            <linearGradient id="wl-ridge-mid" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--atmo-ridge-2)" />
+              <stop offset="92%" stopColor="transparent" />
+            </linearGradient>
+            <linearGradient id="wl-ridge-near" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--atmo-ridge-3)" />
+              <stop offset="100%" stopColor="transparent" />
+            </linearGradient>
+          </defs>
+          <path
+            class="ridge-far"
+            fill="url(#wl-ridge-far)"
+            d="M0,185 C160,126 320,152 490,104 C665,54 815,116 995,68 C1085,44 1152,62 1200,76 L1200,280 L0,280 Z"
+          />
+          <path
+            class="ridge-contour"
+            fill="none"
+            d="M420,122 C600,66 765,118 965,72 C1065,49 1140,62 1200,76"
+          />
+          <path
+            class="ridge-mid"
+            fill="url(#wl-ridge-mid)"
+            d="M0,214 C195,168 380,204 590,154 C795,105 975,162 1200,118 L1200,280 L0,280 Z"
+          />
+          <path
+            class="ridge-near"
+            fill="url(#wl-ridge-near)"
+            d="M0,242 C240,210 470,236 730,198 C935,168 1085,204 1200,184 L1200,280 L0,280 Z"
+          />
+        </svg>
+        <div class="atmo-veil" />
+      </div>
     </div>
   )
 }

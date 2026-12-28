@@ -129,8 +129,10 @@ export function Fuzzy() {
               </button>
             </div>
           </div>
-          {filter === 2 && <p>精确模式下连续三次选「记得」或「简单」的单词，可自行移出。</p>}
-          {filter === 1 && <p>多次标记或反复遗忘的单词会出现在这里。</p>}
+          {filter === 2 && (
+            <p class="filter-hint">精确模式下连续三次选「记得」或「简单」的单词，可自行移出。</p>
+          )}
+          {filter === 1 && <p class="filter-hint">多次标记或反复遗忘的单词会出现在这里。</p>}
           {filtered.length === 0 ? (
             <Empty title="暂无符合条件的单词">
               <button

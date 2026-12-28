@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   Bookmark,
   ChartNoAxesColumn,
+  Check,
   ChevronRight,
   Clock3,
   History,
@@ -17,7 +19,7 @@ import { loadBook } from '../data/library'
 import { definitionRows } from '../data/dictionary'
 import { nextAction } from '../learning/session'
 import { busy, navigate, panel, progress, startNext, tick } from '../store'
-import { Cover, Sound } from '../ui/shared'
+import { Sound } from '../ui/shared'
 import { Scenery } from '../ui/layout'
 
 function DailyWord({ book, today }: { book: number; today: string }) {
@@ -60,7 +62,7 @@ function DailyWord({ book, today }: { book: number; today: string }) {
       <div class="subhead">
         <h2>每日一词</h2>
         <button class="quiet" onClick={() => setOffset((n) => n + 1)}>
-          <RefreshCw size={15} />
+          <RefreshCw size={14} />
           {error ? '重试' : '换一个'}
         </button>
       </div>
@@ -97,8 +99,8 @@ function DailyWord({ book, today }: { book: number; today: string }) {
                 panel.value = { word: entry }
               }}
             >
-              {entry.word.example?.[0] || '查看词条'}
-              <ArrowUpRight size={16} />
+              <span>{entry.word.example?.[0] || '查看词条'}</span>
+              <ArrowUpRight size={15} />
             </button>
           </div>
         )
@@ -114,24 +116,25 @@ function CurrentBook({ index }: { index: number }) {
   return (
     <section class="current-book" aria-label={st.chosen ? '当前词书' : '推荐词书'}>
       <button
-        class="bound"
+        class="bound book-badge"
+        title="查看词书详情"
         onClick={() => {
           panel.value = { book: index }
         }}
       >
-        <Cover book={index} />
+        <BookOpen size={19} aria-hidden="true" />
         <span class="sr-only">查看词书详情</span>
       </button>
       <button class="book-link" onClick={() => navigate('books')}>
-        <span>
+        <span class="book-meta">
           <span class="book-title">{book.name}</span>
           <small>
             {st.chosen ? '已学 ' + count.toLocaleString() + ' / ' : '推荐词书 · '}
-            {book.total.toLocaleString()} 词
+            {book.total.toLocaleString()}&nbsp;词
           </small>
         </span>
         <span class="sr-only">切换词书</span>
-        <ChevronRight size={18} />
+        <ChevronRight size={17} />
       </button>
     </section>
   )
@@ -160,10 +163,10 @@ export function Home() {
     <main class="home">
       <section class="hero">
         <Scenery />
-        <div class="width">
+        <div class="home-wrap">
           <div class="measures">
             <time class="date" dateTime={day}>
-              {now.getMonth() + 1} 月 {now.getDate()} 日　星期{'日一二三四五六'[now.getDay()]}
+              {now.getMonth() + 1} 月 {now.getDate()} 日 · 星期{'日一二三四五六'[now.getDay()]}
             </time>
             <h1>
               {remaining ? (
@@ -173,28 +176,33 @@ export function Home() {
               ) : (
                 <>
                   今日已达标
-                  <span class="seal" aria-hidden="true">
-                    词叶
+                  <span class="done-badge" aria-hidden="true">
+                    <Check size={15} />
                   </span>
                 </>
               )}
             </h1>
-            <button
-              class="quiet goal-link"
-              onClick={() => {
-                panel.value = 'goal'
-              }}
-            >
-              今日已学{' '}
-              <span class="number">
-                <b>{learned}</b> / {st.goal}
-              </span>{' '}
-              词
-              <PencilLine size={15} />
-              <span class="sr-only">，调整目标</span>
-            </button>
+            <div class="goal-bar">
+              <progress value={Math.min(st.goal, learned)} max={st.goal} aria-hidden="true" />
+              <button
+                class="quiet goal-link"
+                onClick={() => {
+                  panel.value = 'goal'
+                }}
+              >
+                今日已学{' '}
+                <span class="number">
+                  <b>{learned}</b> / {st.goal}
+                </span>{' '}
+                词
+                <PencilLine size={14} />
+                <span class="sr-only">，调整目标</span>
+              </button>
+            </div>
           </div>
+
           <CurrentBook index={st.selected} />
+
           <div class="hero-actions">
             <button
               class="primary launch"
@@ -208,33 +216,43 @@ export function Home() {
               onContextMenu={(e) => e.preventDefault()}
             >
               {busy.value ? '正在打开…' : label}
-              <ArrowRight size={19} />
+              <ArrowRight size={17} />
             </button>
             <button
-              class="quiet"
+              class="secondary timed-btn"
               onClick={() => {
                 panel.value = 'duration'
               }}
             >
-              <Clock3 size={17} />
+              <Clock3 size={16} />
               限时学习
             </button>
           </div>
         </div>
       </section>
-      <div class="home-foot width">
+
+      <div class="home-wrap home-foot">
         <div class="home-links">
-          <button onClick={() => navigate('review')}>
-            <History size={18} /> 待复习 <small>{due} 词</small>
-            <ChevronRight size={16} />
+          <button class="stat-pill" onClick={() => navigate('review')}>
+            <span class="stat-pill-head">
+              <History size={16} />
+              <span>待复习</span>
+            </span>
+            <strong class={due > 0 ? 'accent-num' : undefined}>{due} 词</strong>
           </button>
-          <button onClick={() => navigate('fuzzy')}>
-            <Bookmark size={18} /> 模糊词 <small>{Object.keys(st.fuzzy).length} 词</small>
-            <ChevronRight size={16} />
+          <button class="stat-pill" onClick={() => navigate('fuzzy')}>
+            <span class="stat-pill-head">
+              <Bookmark size={16} />
+              <span>模糊词</span>
+            </span>
+            <strong>{Object.keys(st.fuzzy).length} 词</strong>
           </button>
-          <button class="quiet" onClick={() => navigate('stats')}>
-            <span>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '近七天暂无学习记录'}</span>
-            学习记录 <ChartNoAxesColumn size={17} />
+          <button class="stat-pill wide-pill" onClick={() => navigate('stats')}>
+            <span class="stat-pill-head">
+              <ChartNoAxesColumn size={16} />
+              <span>学习记录</span>
+            </span>
+            <small>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '近七天暂无学习记录'}</small>
           </button>
         </div>
         <DailyWord book={st.selected} today={day} />

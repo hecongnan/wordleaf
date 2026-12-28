@@ -110,17 +110,22 @@ function App() {
       preference.removeEventListener('change', refresh)
     }
   }, [])
+  const immersive = current === 'study'
   return (
     <>
       <Clock />
-      {current !== 'study' && <Header />}
-      {storageWarning.value && (
-        <p class="warning" role="alert">
-          {storageWarning.value}
-        </p>
-      )}
-      <div ref={main} class="page" key={current}>
-        <Route />
+      <div class={'app-shell' + (immersive ? ' immersive' : '')}>
+        {!immersive && <Header />}
+        <div class="app-main">
+          {storageWarning.value && (
+            <p class="warning" role="alert">
+              {storageWarning.value}
+            </p>
+          )}
+          <div ref={main} class="page" key={current}>
+            <Route />
+          </div>
+        </div>
       </div>
       <Overlays />
     </>

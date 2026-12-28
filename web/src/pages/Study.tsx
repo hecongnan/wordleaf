@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Bookmark,
   BookmarkCheck,
+  Check,
   ChevronDown,
   Ellipsis,
   Volume2,
@@ -64,8 +65,8 @@ function Summary({ s, st }: { s: Session; st: Progress }) {
   return (
     <section class="summary">
       <div class="summary-page">
-        <span class="seal" aria-hidden="true">
-          词叶
+        <span class="summary-badge" aria-hidden="true">
+          <Check size={22} />
         </span>
         <h1>{achieved ? '今日目标已达成' : '本组学习完成'}</h1>
         <p>本组{summary.join(' · ')}</p>
@@ -307,7 +308,11 @@ export function Study() {
             {entry ? (
               <>
                 {!precise && speak}
-                <button id="tap-help" class="tap-help" onClick={() => flip()}>
+                <button
+                  id="tap-help"
+                  class={'tap-help' + (revealed ? ' revealed' : '')}
+                  onClick={() => flip()}
+                >
                   {revealed ? '下一个' : '点击查看释义'}
                   {revealed && <ArrowRight size={16} />}
                 </button>
