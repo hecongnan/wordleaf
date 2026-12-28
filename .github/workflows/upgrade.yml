@@ -91,7 +91,7 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: ${{ matrix.android-api }}
-          target: google_apis
+          target: default
           arch: x86_64
           script: ANDROID_SERIAL=emulator-5554 OLD_APK=build/baseline.apk NEW_APK=build/candidate.apk TEST_KEYSTORE=build/ci.p12 bash scripts/test-upgrade.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
