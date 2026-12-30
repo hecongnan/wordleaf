@@ -30,7 +30,17 @@ export function definitionRows(word: Word) {
         /^[A-Za-z][A-Za-z ’'!?.<>-]*$/.test(match[1]) &&
         hasChinese(match[2])
       ) {
-        related.push({ term: match[1].trim(), text: match[2].replace(/\|/g, '、') })
+        const text = match[2].includes('|')
+          ? [
+              ...new Set(
+                match[2]
+                  .split(/\||,(?=[\u3400-\u9fff])/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              ),
+            ].join('、')
+          : match[2]
+        related.push({ term: match[1].trim(), text })
       } else {
         const notes: string[] = []
         const meaning = text

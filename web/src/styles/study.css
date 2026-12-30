@@ -171,7 +171,7 @@
   justify-content: center;
 }
 .master-btn {
-  min-height: 34px;
+  min-height: 40px;
   padding: 0 12px;
   border-radius: 999px;
   font-size: 0.82rem;
@@ -228,13 +228,13 @@
 }
 .card-content[data-transition='forward'],
 .card-content[data-transition='back'] {
-  animation: turn 0.14s var(--ease);
+  animation: turn 0.18s var(--ease);
 }
 .card-content[data-transition='back'] {
   --shift: -9px;
 }
 .card-content[data-transition='reveal'] .definition {
-  animation: reveal 0.13s var(--ease);
+  animation: reveal 0.16s var(--ease);
 }
 :root[data-motion='simple'] .card-content[data-transition='reveal'] .definition,
 :root[data-motion='simple'] .card-content[data-transition='forward'],
@@ -447,12 +447,6 @@ details[open] > summary > svg:last-child,
 .study-tools button {
   min-height: 44px;
 }
-.tool-row .icon:first-child {
-  margin-left: -4px;
-}
-.tool-row .icon:last-child {
-  margin-right: -4px;
-}
 .tap-help {
   flex: 1;
   min-height: 44px;
@@ -660,5 +654,60 @@ details[open] > summary > svg:last-child,
   }
   .summary .stack {
     margin-top: 12px;
+  }
+}
+
+.listen-recovery {
+  max-width: 23rem;
+  color: var(--muted);
+  font-size: 0.94rem;
+  cursor: default;
+}
+.listen-recovery .actions {
+  margin-top: 14px;
+}
+.listen-recovery button {
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+/* A single pulse when the daily goal is crossed. Review and backtracking stay quiet. */
+:root[data-motion='full'] .summary-badge.celebrate {
+  position: relative;
+  animation: goal-check 0.45s var(--ease) both;
+}
+:root[data-motion='full'] .summary-badge.celebrate::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--primary);
+  pointer-events: none;
+  animation: goal-ring 0.72s var(--ease) both;
+}
+@keyframes goal-check {
+  from {
+    transform: scale(0.78);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes goal-ring {
+  from {
+    transform: scale(0.8);
+    opacity: 0.62;
+  }
+  to {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}
+@media (pointer: coarse) {
+  .master-btn {
+    min-height: 44px;
   }
 }

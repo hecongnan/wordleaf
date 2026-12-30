@@ -181,7 +181,11 @@ export function Toast() {
       {info && (
         <>
           {(info.undo || info.undone) && (
-            <span key={info.expires} class="toast-mark" aria-hidden="true">
+            <span
+              key={info.expires}
+              class={'toast-mark' + (info.sparkle ? ' sparkle' : '')}
+              aria-hidden="true"
+            >
               {info.undone ? <Undo2 size={17} /> : <Check size={17} />}
             </span>
           )}

@@ -305,8 +305,14 @@ public final class UpgradeProbe extends Instrumentation {
                         "The next card was revealed without a tap");
                     require("true".equals(eval("const ok=WordleafLocal.speakEnglish('test','GB');" +
                         "WordleafLocal.stopSpeaking();return ok")), "Cannot request speech");
+                    require("true".equals(eval("const ok=WordleafLocal.speakWithRate('test','US',0.72,23);" +
+                        "WordleafLocal.stopSpeaking();" +
+                        "return ok && !WordleafLocal.speakWithRate('test','GB',0,24)")),
+                        "Invalid speech rate handling");
                     waitForIdleSync();
                     require(activityField(activity, "pendingText") == null, "Stale speech request");
+                    require(Float.valueOf(0.72f).equals(activityField(activity, "pendingRate")),
+                        "Speech speed was lost at the WebView bridge");
                     report.putString("status", "PASS");
                     finish(Activity.RESULT_OK, report);
                     return;

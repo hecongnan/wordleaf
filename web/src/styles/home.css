@@ -415,13 +415,6 @@
     background-color 0.14s var(--ease),
     color 0.14s var(--ease);
 }
-.meta-chip.has-badge {
-  border-color: rgba(51, 85, 255, 0.28);
-  background: var(--tint);
-}
-:root[data-scene='night'] .meta-chip.has-badge {
-  border-color: rgba(122, 151, 255, 0.34);
-}
 .meta-chip .chip-icon {
   color: var(--primary);
   opacity: 0.88;
@@ -429,15 +422,14 @@
 .meta-chip .chip-arrow {
   color: var(--subtle);
   margin-left: -2px;
-  transition: transform 0.14s var(--ease), color 0.14s var(--ease);
+  transition:
+    transform 0.14s var(--ease),
+    color 0.14s var(--ease);
 }
 .meta-chip b {
   font-weight: 600;
   color: var(--ink);
   margin-inline: 2px;
-}
-.meta-chip b.accent-num {
-  color: var(--primary);
 }
 .meta-chip.stats-chip {
   min-height: 32px;
@@ -718,4 +710,96 @@
   .hero-actions .launch {
     min-height: 42px;
   }
+}
+
+/* Keep the study target and due queue separate and usable with a thumb. */
+.review-quick {
+  width: min(100%, 328px);
+  margin: 0 auto 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--rule-strong);
+  font-variant-numeric: tabular-nums;
+}
+.review-link,
+.review-launch {
+  width: 100%;
+  min-height: 44px;
+}
+.review-link {
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 4px 6px;
+}
+.review-link strong {
+  display: block;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+.review-link small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.review-link-end {
+  display: inline-flex;
+  align-items: center;
+  color: var(--primary);
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+.review-launch {
+  margin-top: 7px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--primary);
+  gap: 8px;
+  font-size: 0.94rem;
+  font-weight: 600;
+}
+.review-launch:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.review-quick + .home-meta-links .meta-chip {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  min-height: 42px;
+}
+.review-quick + .home-meta-links .meta-chip:hover {
+  background: var(--surface-subtle);
+}
+.review-quick + .home-meta-links {
+  gap: 0;
+}
+@media (max-height: 650px) {
+  .review-quick {
+    padding-top: 4px;
+    margin-bottom: 4px;
+  }
+  .review-launch {
+    margin-top: 2px;
+  }
+}
+
+.with-review .hero-actions .launch {
+  width: min(100%, 328px);
+}
+.with-review .meta-chip .chip-arrow {
+  display: none;
+}
+.with-review .meta-chip-row {
+  gap: 12px;
+}
+.hero-actions .launch,
+.review-launch {
+  transition:
+    transform 0.18s var(--ease),
+    background-color 0.16s ease;
+}
+:root[data-motion='full'] :is(.hero-actions .launch, .review-launch):active {
+  transform: scale(0.977);
 }

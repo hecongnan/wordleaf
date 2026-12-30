@@ -41,6 +41,7 @@ export type Due = {
   studiedAt?: number
   memory?: z.infer<typeof memorySchema>
   streak?: number
+  postponed?: boolean
 }
 export type Mark = {
   key: string
@@ -79,6 +80,7 @@ export const sessionSchema = z
     position: count,
     completed: count,
     revealed: z.boolean(),
+    readInstead: z.literal(true).optional(),
     elapsed: count,
     targetMinutes: count.max(10).optional(),
   })

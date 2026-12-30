@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
+import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
@@ -73,6 +74,8 @@ public final class MainActivity extends Activity {
     private boolean speechReady;
     private String pendingText;
     private String pendingAccent;
+    private float pendingRate;
+    private int speechRequest;
     private Voice usVoice;
     private Voice ukVoice;
     private String insetScript = "";
@@ -126,10 +129,15 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public boolean speak(String word) { return speakEnglish(word, "US"); }
 
         @JavascriptInterface public boolean speakEnglish(String word, String accent) {
+            return speakWithRate(word, accent, 0.93, 0);
+        }
+
+        @JavascriptInterface public boolean speakWithRate(String word, String accent, double rate, int id) {
             MainActivity activity = owner.get();
+            if (!Double.isFinite(rate) || rate < 0.5 || rate > 2 || id < 0) return false;
             if (activity == null || word == null || word.isEmpty() ||
                     word.length() > TextToSpeech.getMaxSpeechInputLength()) return false;
-            activity.runOnUiThread(() -> activity.requestSpeech(word, accent));
+            activity.runOnUiThread(() -> activity.requestSpeech(word, accent, (float) rate, id));
             return true;
         }
 
@@ -162,9 +170,11 @@ public final class MainActivity extends Activity {
         return updates;
     }
 
-    private void requestSpeech(String text, String accent) {
+    private void requestSpeech(String text, String accent, float rate, int id) {
         if (isFinishing() || isDestroyed()) return;
         // Only the most recent request is relevant if several cards change while TTS loads.
+        pendingRate = rate;
+        speechRequest = id;
         pendingText = text;
         pendingAccent = accent;
         if (speechReady) {
@@ -180,7 +190,31 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void speechEvent(int id, String state) {
+        if (browser == null || isDestroyed() || id != speechRequest || id == 0) return;
+        if (!"start".equals(state)) speechRequest = 0;
+        // Only a numeric request ID and internal event names cross the bridge.
+        browser.evaluateJavascript("window.dispatchEvent(new CustomEvent('wordleaf-speech'," +
+                "{detail:{id:" + id + ",state:'" + state + "'}}))", null);
+    }
+
+    private final UtteranceProgressListener speechListener = new UtteranceProgressListener() {
+        private void send(String utterance, String state) {
+            if (utterance == null) return;
+            runOnUiThread(() -> {
+                if (utterance.equals(Integer.toString(speechRequest))) speechEvent(speechRequest, state);
+            });
+        }
+        @Override public void onStart(String id) { send(id, "start"); }
+        @Override public void onDone(String id) { send(id, "done"); }
+        @SuppressWarnings("deprecation") // This abstract overload is required by older engines.
+        @Override public void onError(String id) { send(id, "error"); }
+        @Override public void onError(String id, int code) { send(id, "error"); }
+        @Override public void onStop(String id, boolean interrupted) { send(id, "stopped"); }
+    };
+
     private void stopSpeech() {
+        speechEvent(speechRequest, "stopped");
         pendingText = null;
         if (speechReady && speech != null) speech.stop();
     }
@@ -191,18 +225,26 @@ public final class MainActivity extends Activity {
         speech = null;
         if (pendingText != null) {
             pendingText = null;
-            Toast.makeText(this, "无法朗读，请在系统设置中安装离线英语语音。", Toast.LENGTH_SHORT).show();
+            if (speechRequest != 0) speechEvent(speechRequest, "error");
+            else Toast.makeText(this, "无法朗读，请在系统设置中安装离线英语语音。", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void speakPending() {
         if (pendingText == null) return;
         Voice voice = "GB".equals(pendingAccent) ? ukVoice : usVoice;
-        if (voice == null || speech.setVoice(voice) != TextToSpeech.SUCCESS ||
-            speech.speak(pendingText, TextToSpeech.QUEUE_FLUSH, null, "wordleaf") == TextToSpeech.ERROR) {
-            speechUnavailable();
+        try {
+            if (voice != null && speech.setVoice(voice) == TextToSpeech.SUCCESS &&
+                speech.setSpeechRate(pendingRate) == TextToSpeech.SUCCESS &&
+                speech.speak(pendingText, TextToSpeech.QUEUE_FLUSH, null,
+                        Integer.toString(speechRequest)) == TextToSpeech.SUCCESS) {
+                pendingText = null;
+                return;
+            }
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Local speech failed", e);
         }
-        pendingText = null;
+        speechUnavailable();
     }
 
     private void initSpeech(int status) {
@@ -227,7 +269,8 @@ public final class MainActivity extends Activity {
                     .forEach(local::add);
                 usVoice = pickVoice(local, Locale.US);
                 ukVoice = pickVoice(local, Locale.UK);
-                ready = usVoice != null && ukVoice != null;
+                ready = usVoice != null && ukVoice != null &&
+                        speech.setOnUtteranceProgressListener(speechListener) == TextToSpeech.SUCCESS;
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "Cannot inspect TTS voices", e);

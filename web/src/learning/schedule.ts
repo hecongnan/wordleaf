@@ -15,11 +15,28 @@ export const ratings = [
   { grade: Rating.Easy, label: '简单' },
 ] as const
 
+// Use local midnight boundaries everywhere, including 23/25-hour daylight-saving days.
+export function localMidnight(now: Date, offset: number) {
+  const midnight = new Date(now)
+  midnight.setHours(0, 0, 0, 0)
+  midnight.setDate(midnight.getDate() + offset)
+  return midnight
+}
+
+export function reviewCounts(due: Record<string, Due>, now: Date) {
+  const tomorrow = +localMidnight(now, 1)
+  let ready = 0,
+    later = 0
+  for (const item of Object.values(due)) {
+    if (item.at <= +now) ready++
+    else if (item.at < tomorrow) later++
+  }
+  return { ready, later }
+}
+
 export function plan(due: Record<string, Due>, now = new Date()) {
-  const tomorrow = new Date(now)
-  const afterTomorrow = new Date(now)
-  tomorrow.setHours(24, 0, 0, 0)
-  afterTomorrow.setHours(48, 0, 0, 0)
+  const tomorrow = localMidnight(now, 1)
+  const afterTomorrow = localMidnight(now, 2)
   const groups: [string, Due][][] = [[], [], [], []]
   const ordered = Object.entries(due).sort((a, b) => a[1].at - b[1].at)
   for (const item of ordered) {
@@ -80,6 +97,8 @@ export function schedule(item: StudyItem, prior: Due | undefined, now: number, g
       studiedAt: now,
       memory: prior?.memory,
       streak: prior?.streak,
+      // Disambiguate a natural 90-day interval from legacy manual delays.
+      ...(interval === 90 ? { postponed: false } : {}),
     }
   }
   const date = new Date(now)

@@ -162,7 +162,7 @@ export function lemmas(query: string) {
   return forms
 }
 
-export type SearchResult = Entry & { editions?: Entry[] }
+export type SearchResult = Entry & { editions?: Entry[]; highlight?: string }
 
 export function search(query: string, selected: number): SearchResult[] {
   const q = normalize(query)
@@ -176,13 +176,8 @@ export function search(query: string, selected: number): SearchResult[] {
     if (!data) continue
     const { words, heads } = data
     for (const [head, n] of heads) {
+      if (result.has(head)) continue
       const word = words[n]
-      const found = result.get(head)
-      if (found) {
-        const editions = (found.editions ??= [{ word: found.word, key: found.key }])
-        editions.push({ word, key: index + '-' + n })
-        continue
-      }
       let score = 0
       if (chinese) {
         const match = word.trans.find((line) => line.includes(q))
@@ -194,7 +189,20 @@ export function search(query: string, selected: number): SearchResult[] {
         else if (head.includes(q)) score = 3
         else continue
       }
-      result.set(head, { word, key: index + '-' + n, score })
+      result.set(head, { word, key: index + '-' + n, score, highlight: chinese ? q : undefined })
+    }
+  }
+  // A Chinese search can match only a later edition. Keep that definition first,
+  // but let the reader switch to any other book containing the same headword.
+  for (const [head, hit] of result) {
+    const match = bookOf(hit.key)
+    for (const index of order) {
+      if (match === index) continue
+      const data = loaded.get(index)
+      const n = data?.heads.get(head)
+      if (!data || n === undefined) continue
+      const editions = (hit.editions ??= [{ word: hit.word, key: hit.key }])
+      editions.push({ word: data.words[n], key: index + '-' + n })
     }
   }
   return [...result.values()].sort(

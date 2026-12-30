@@ -18,8 +18,9 @@ import { books } from '../data/catalog'
 import { dateKey, type Entry } from '../data/model'
 import { loadBook } from '../data/library'
 import { definitionRows } from '../data/dictionary'
-import { nextAction } from '../learning/session'
-import { busy, navigate, panel, progress, startNext, tick } from '../store'
+import { reviewCounts } from '../learning/schedule'
+import { nextAction, reviewBatch, sessionFor } from '../learning/session'
+import { busy, launch, navigate, panel, progress, startNext, tick } from '../store'
 import { Sound } from '../ui/shared'
 import { Scenery } from '../ui/layout'
 
@@ -118,17 +119,23 @@ function EyebrowBook({ index, now, day }: { index: number; now: Date; day: strin
   const count = st.cursor[index] || 0
   const book = books[index]
   return (
-    <div class="eyebrow-pill" aria-label={st.chosen ? '当前词书' : '推荐词书'}>
-      <button
-        class="bound eyebrow-icon"
-        title="查看词书详情"
-        onClick={() => {
-          panel.value = { book: index }
-        }}
-      >
-        <BookOpen size={14} aria-hidden="true" />
-        <span class="sr-only">查看词书详情</span>
-      </button>
+    <div class="eyebrow-pill" role="group" aria-label="当前词书">
+      {st.chosen ? (
+        <button
+          class="bound eyebrow-icon"
+          title="查看词书详情"
+          onClick={() => {
+            panel.value = { book: index }
+          }}
+        >
+          <BookOpen size={14} aria-hidden="true" />
+          <span class="sr-only">查看词书详情</span>
+        </button>
+      ) : (
+        <span class="bound eyebrow-icon" aria-hidden="true">
+          <BookOpen size={14} />
+        </span>
+      )}
       <time class="date" dateTime={day}>
         {now.getMonth() + 1}月{now.getDate()}日
       </time>
@@ -136,7 +143,7 @@ function EyebrowBook({ index, now, day }: { index: number; now: Date; day: strin
         ·
       </span>
       <button class="book-link" onClick={() => navigate('books')}>
-        <span class="book-title">{book.name}</span>
+        <span class="book-title">{st.chosen ? book.name : '未选词书'}</span>
         {st.chosen && (
           <small class="eyebrow-count">
             {count.toLocaleString()}/{book.total.toLocaleString()}
@@ -153,8 +160,10 @@ export function Home() {
   const st = progress.value
   const now = new Date(tick.value)
   const day = dateKey(now)
-  const due = Object.values(st.due).filter((d) => d.at <= +now).length
+  const { ready: due, later } = reviewCounts(st.due, now)
+  const review = sessionFor(st, 'review', day)
   const { action, label } = nextAction(st, now, due)
+  const primaryReviews = action === 'review' || (action === 'resume' && st.session?.mode === 'review')
   const learned = st.days[day] || 0
   const remaining = Math.max(0, st.goal - learned)
   const ratio = st.goal > 0 ? Math.min(1, learned / st.goal) : 1
@@ -178,7 +187,7 @@ export function Home() {
   }
   return (
     <main class="home">
-      <section class="hero">
+      <section class={'hero' + (due || review || later ? ' with-review' : '')}>
         <Scenery />
         <div class="home-stage">
           <EyebrowBook index={st.selected} now={now} day={day} />
@@ -190,11 +199,27 @@ export function Home() {
             >
               {/* Bulletproof circular liquid vessel */}
               <div class="liquid-vessel" aria-hidden="true">
-                <div class="liquid-level" style={{ transform: 'translateY(' + (100 - (ratio <= 0 ? 5 : ratio >= 1 ? 100 : 8 + ratio * 86)) + '%)' }}>
-                  <svg class="liquid-wave liquid-wave-back" viewBox="0 0 240 16" preserveAspectRatio="none">
+                <div
+                  class="liquid-level"
+                  style={{
+                    transform:
+                      'translateY(' +
+                      (100 - (ratio <= 0 ? 5 : ratio >= 1 ? 100 : 8 + ratio * 86)) +
+                      '%)',
+                  }}
+                >
+                  <svg
+                    class="liquid-wave liquid-wave-back"
+                    viewBox="0 0 240 16"
+                    preserveAspectRatio="none"
+                  >
                     <path d="M0,8 Q30,2 60,8 T120,8 T180,8 T240,8 L240,16 L0,16 Z" />
                   </svg>
-                  <svg class="liquid-wave liquid-wave-front" viewBox="0 0 240 16" preserveAspectRatio="none">
+                  <svg
+                    class="liquid-wave liquid-wave-front"
+                    viewBox="0 0 240 16"
+                    preserveAspectRatio="none"
+                  >
                     <path class="wave-fill" d="M0,8 Q30,14 60,8 T120,8 T180,8 T240,8 L240,16 L0,16 Z" />
                     <path class="wave-crest" fill="none" d="M0,8 Q30,14 60,8 T120,8 T180,8 T240,8" />
                   </svg>
@@ -250,7 +275,7 @@ export function Home() {
                 <h1>
                   {remaining ? (
                     <>
-                      <span class="ring-prefix">{learned ? '还剩' : '今日计划'}</span>{' '}
+                      <span class="ring-prefix">{learned ? '剩余新词' : '今日新词'}</span>{' '}
                       <span class="ring-value">
                         <em>{remaining}</em> <span class="ring-unit">词</span>
                       </span>
@@ -295,6 +320,32 @@ export function Home() {
             </button>
           </div>
 
+          {(due > 0 || review || later > 0) && (
+            <div class="review-quick">
+              <button class="review-link" onClick={() => navigate('review')}>
+                <span>
+                  <strong>
+                    {due ? '待复习 ' + due + ' 词' : review ? '上次复习未完成' : '当前已复习完毕'}
+                  </strong>
+                  {later > 0 && <small>今天稍后另有 {later} 词到期</small>}
+                </span>
+                <span class="review-link-end">
+                  查看计划 <ChevronRight size={15} />
+                </span>
+              </button>
+              {!primaryReviews && (due > 0 || review) && (
+                <button
+                  class="review-launch"
+                  disabled={busy.value}
+                  onClick={() => launch({ mode: 'review' })}
+                >
+                  <History size={16} />
+                  {review ? '继续复习' : '先复习 ' + Math.min(due, reviewBatch) + ' 词'}
+                  <ArrowRight size={16} />
+                </button>
+              )}
+            </div>
+          )}
           <nav class="home-meta-links" aria-label="快捷入口">
             <div class="meta-chip-row">
               <button
@@ -307,27 +358,21 @@ export function Home() {
                 <span>限时学习</span>
                 <ChevronRight size={13} class="chip-arrow" />
               </button>
-              <button
-                class={'meta-chip' + (due > 0 ? ' has-badge' : '')}
-                onClick={() => navigate('review')}
-              >
-                <History size={14} class="chip-icon" />
-                <span>
-                  待复习 <b class={due > 0 ? 'accent-num' : undefined}>{due}</b> 词
-                </span>
-                <ChevronRight size={13} class="chip-arrow" />
-              </button>
+              {!due && !review && !later && st.chosen && (
+                <button class="meta-chip" onClick={() => navigate('review')}>
+                  <History size={14} class="chip-icon" />
+                  <span>复习计划</span>
+                </button>
+              )}
               <button class="meta-chip" onClick={() => navigate('fuzzy')}>
                 <Bookmark size={14} class="chip-icon" />
-                <span>
-                  模糊词 <b>{fuzzyCount}</b> 词
-                </span>
+                <span>模糊词{fuzzyCount > 0 && <b>{fuzzyCount}</b>}</span>
                 <ChevronRight size={13} class="chip-arrow" />
               </button>
             </div>
             <button class="meta-chip stats-chip" onClick={() => navigate('stats')}>
               <ChartNoAxesColumn size={14} class="chip-icon" />
-              <span>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '近七天暂无学习记录'}</span>
+              <span>{activeDays ? '近七天，学习了 ' + activeDays + ' 天' : '学习记录'}</span>
               <ChevronRight size={13} class="chip-arrow" />
             </button>
           </nav>

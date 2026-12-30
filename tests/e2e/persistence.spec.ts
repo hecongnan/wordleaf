@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Page } from '@playwright/test'
+import { books } from '../../web/src/data/catalog'
+import { emptyProgress } from '../../web/src/data/model'
 import { button, expect, firstCard, goal, local, test, word } from './flows'
 
 const fixture = {
@@ -91,6 +93,16 @@ test('本地 JSON 导出、预览、恢复、撤销和无效文件保护', async
   await expect(page.getByRole('dialog')).toContainText('文件不是有效的 JSON')
   await input.setInputFiles(path)
   await expect(page.getByRole('dialog', { name: '恢复预览' })).toContainText('每日目标 36 词')
+  const compare = page.getByRole('table', { name: '恢复前后词数对比' })
+  await expect(compare.getByRole('row').filter({ hasText: '四级词汇' }).locator('td')).toHaveText([
+    '1',
+    '1 / 2607',
+  ])
+  const guard = page.waitForEvent('download')
+  await button(page, '先导出本机备份').click()
+  const guardFile = await guard
+  expect(guardFile.suggestedFilename()).toContain('before-restore')
+  expect(JSON.parse(await readFile(await guardFile.path(), 'utf-8')).progress.goal).toBe(50)
   await expect.poll(async () => (await local(page)).goal).toBe(50)
   await button(page, '确认恢复').click()
   await expect(page.getByRole('button', { name: /今日已学.*36.*调整目标/ })).toBeVisible()
@@ -103,6 +115,42 @@ test('本地 JSON 导出、预览、恢复、撤销和无效文件保护', async
   await expect(word(page)).toHaveText('explosive')
   await button(page, '上一个单词').click()
   await expect(button(page, '移出模糊单词')).toBeVisible()
+})
+test('恢复预览提示会回退的词书和被覆盖的模糊词，取消不改本机', async ({ page }) => {
+  await page.goto('/')
+  await firstCard(page)
+  await button(page, '加入模糊单词').click()
+  await button(page, '点击查看释义').click()
+  await button(page, '下一个').click()
+  await button(page, '退出背词').click()
+  await backup(page)
+  const data = {
+    ...emptyProgress(),
+    chosen: true,
+    cursor: { 1: 8 },
+    fuzzy: { '0:explosive': { key: '0-1', word: { name: 'explosive' }, added: 1710000000000 } },
+  }
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'earlier.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        format: 'Wordleaf',
+        version: 3,
+        books: books.map((book) => book.id),
+        exportedAt: new Date(),
+        progress: data,
+      }),
+    ),
+  })
+  await expect(page.getByRole('dialog')).toContainText('1 本词书的进度会回退，1 个本机模糊词不在备份中')
+  await expect(
+    page.locator('.backup-compare tbody tr').filter({ hasText: '四级词汇' }).locator('td'),
+  ).toHaveText(['1', '↓ 0 / 2607'])
+  await button(page, '取消').click()
+  const st = await local(page)
+  expect(st.cursor).toEqual({ '0': 1 })
+  expect(Object.keys(st.fuzzy)).toEqual(['0:cancel'])
 })
 test('离线桌面文件首次学习、离线查词与重载保持可用', async ({ page, context }) => {
   const requests: string[] = []

@@ -14,7 +14,7 @@ export function WordLabel({
   detail,
 }: {
   name: string
-  gloss?: string
+  gloss?: ComponentChildren
   source?: ComponentChildren
   detail?: ComponentChildren
 }) {
@@ -36,6 +36,7 @@ export function EntryList<T extends Row>({
   detail,
   controls,
   allowMark,
+  hideGloss,
   swipe,
   selection,
 }: {
@@ -43,6 +44,7 @@ export function EntryList<T extends Row>({
   detail?: (row: T) => ComponentChildren
   controls?: (row: T) => ComponentChildren
   allowMark?: boolean
+  hideGloss?: boolean
   swipe?: (row: T) => void
   selection?: { ids: Set<string>; toggle: (id: string) => void }
 }) {
@@ -71,7 +73,7 @@ export function EntryList<T extends Row>({
       <ul class="word-list" data-ready={ready}>
         {visible.map((item) => {
           const entry = resolveEntry(item.key, item.word)
-          const gloss = entry && definitionRows(entry.word).senses[0]
+          const gloss = !hideGloss && entry ? definitionRows(entry.word).senses[0] : undefined
           const label = (
             <WordLabel
               name={item.word.name}

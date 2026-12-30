@@ -11,6 +11,54 @@ import { Dialog } from '../ui/shared'
 
 type Preview = { name: string; progress: Progress; undo?: boolean }
 
+function Comparison({ data }: { data: Progress }) {
+  const local = progress.value
+  const cursors = books.flatMap((book, index) => {
+    const before = local.cursor[index] || 0
+    const after = data.cursor[index] || 0
+    return before || after ? [{ name: book.title, before, after, total: book.total }] : []
+  })
+  const rewound = cursors.filter((row) => row.before > row.after).length
+  const lost = Object.keys(local.fuzzy).filter((id) => !data.fuzzy[id]).length
+  const rows: { name: string; before: number; after: number; total?: number }[] = [
+    { name: '模糊单词', before: Object.keys(local.fuzzy).length, after: Object.keys(data.fuzzy).length },
+    { name: '复习计划', before: Object.keys(local.due).length, after: Object.keys(data.due).length },
+    ...cursors,
+  ]
+  const warnings = [
+    rewound && rewound + ' 本词书的进度会回退',
+    lost && lost + ' 个本机模糊词不在备份中',
+  ].filter(Boolean)
+  return (
+    <>
+      <table class="backup-compare">
+        <caption class="sr-only">恢复前后词数对比</caption>
+        <thead>
+          <tr>
+            <th scope="col">项目</th>
+            <th scope="col">本机</th>
+            <th scope="col">恢复后</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ name, before, after, total }) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>{before}</td>
+              <td class={before > after ? 'decrease' : ''}>
+                {before > after && '↓ '}
+                {after}
+                {total && <small> / {total}</small>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {warnings.length > 0 && <p class="decrease">{warnings.join('，')}。</p>}
+    </>
+  )
+}
+
 export function Backup({ onBack }: { onBack?: () => void } = {}) {
   const input = useRef<HTMLInputElement>(null)
   const [undo, setUndo] = useState<Progress>()
@@ -33,7 +81,7 @@ export function Backup({ onBack }: { onBack?: () => void } = {}) {
     setLoading(true)
     try {
       const text = await portable(progress.peek())
-      const filename = 'Wordleaf-' + dateKey() + '.json'
+      const filename = 'Wordleaf-' + dateKey() + (preview ? '-before-restore' : '') + '.json'
       if (android) android.exportBackup(text, filename)
       else {
         const link = document.createElement('a')
@@ -93,23 +141,20 @@ export function Backup({ onBack }: { onBack?: () => void } = {}) {
       {preview && data ? (
         <div class="stack">
           <small>{preview.name}</small>
-          <h3>{books[data.selected].name}</h3>
-          <p>
-            每日目标 {data.goal} 词 · 模糊单词 {Object.keys(data.fuzzy).length} 词 · 复习计划{' '}
-            {Object.keys(data.due).length} 词
-          </p>
-          <ul class="plain-list">
-            {Object.entries(data.cursor).map(([i, n]) => (
-              <li key={i}>
-                {books[+i].name} · {n} / {books[+i].total}
-              </li>
-            ))}
-          </ul>
+          <h3>
+            {data.chosen ? books[data.selected].name : '尚未选书'} · 每日目标 {data.goal} 词
+          </h3>
+          <Comparison data={data} />
           <p>
             {preview.undo
               ? '确认后将恢复到上次导入前，覆盖当前的记录。'
-              : '确认后将替换本机学习记录。24 小时内可在此撤销。'}
+              : '确认后将替换本机记录，两端数据不会合并。24 小时内可在此撤销。'}
           </p>
+          <button class="subtle" disabled={pending} onClick={exportBackup}>
+            <Download size={17} />
+            先导出本机备份
+          </button>
+          {(pending || status) && <small role="status">{pending ? '处理中…' : status}</small>}
           <div class="actions">
             <button class="primary" disabled={pending} onClick={() => apply(preview)}>
               确认恢复
@@ -134,7 +179,10 @@ export function Backup({ onBack }: { onBack?: () => void } = {}) {
             <button
               class="quiet"
               disabled={pending}
-              onClick={() => setPreview({ name: '上次导入前', progress: undo, undo: true })}
+              onClick={() => {
+                setStatus('')
+                setPreview({ name: '上次导入前', progress: undo, undo: true })
+              }}
             >
               <RotateCcw size={15} />
               恢复到上次导入前
@@ -144,7 +192,10 @@ export function Backup({ onBack }: { onBack?: () => void } = {}) {
             <button
               class="quiet"
               disabled={pending}
-              onClick={() => setPreview({ name: '升级前的记录', progress: snapshot })}
+              onClick={() => {
+                setStatus('')
+                setPreview({ name: '升级前的记录', progress: snapshot })
+              }}
             >
               <RotateCcw size={15} />
               恢复升级前的快照

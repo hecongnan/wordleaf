@@ -97,8 +97,14 @@ def split_text(text, book):
             if first:
                 part = prefix_label(first[1])
                 meaning = row[first.end():]
-                while (same := prefix.match(meaning)) and prefix_label(same[1]) == part:
-                    meaning = meaning[same.end():]
+                # Some editions prepend a broad label before a more specific one.
+                while repeated := prefix.match(meaning):
+                    specific = prefix_label(repeated[1])
+                    if specific != part and not (book == 'XDF_CET6_Luan' and
+                            part in ('n.', 'n./v.') and specific in ('n./v.', 'n./vi.', 'n./vt.')):
+                        break
+                    part = specific
+                    meaning = meaning[repeated.end():]
                 if meaning:
                     yield part + ' ' + meaning
             else:
@@ -122,6 +128,9 @@ for pos, lemmas in {
 
 
 def normalize(word, index, book):
+    if word['name'] == 'fiance' and word['trans'] == ['n. fiance']:
+        word['trans'] = ['n. 未婚夫']
+        word.setdefault('example', ['Her fiancé teaches music.', '她的未婚夫教音乐。'])
     original = word['trans']
     refs = index.get(word['name'].strip().lower(), [])
     keys = [key(t) for t in original]

@@ -6,16 +6,37 @@ import {
   addMark,
   advance,
   estimatedCount,
+  examPlan,
   nextAction,
   previous,
+  postponeCurrent,
   removeMarks,
   sessionFor,
   syncSessionDay,
 } from '../web/src/learning/session'
-import { plan, preview, recallEstimate, schedule, setupSchedule } from '../web/src/learning/schedule'
+import {
+  plan,
+  reviewCounts,
+  preview,
+  recallEstimate,
+  schedule,
+  setupSchedule,
+} from '../web/src/learning/schedule'
 import { decode, encode } from '../web/src/data/backup'
+import { reviewForecast, intervalBreakdown, heatmap } from '../web/src/learning/records'
 
 beforeAll(setupSchedule)
+
+test('备考目标按日历计算，扣除复习期，已超目标时不会多算今天', () => {
+  const today = '2026-12-30'
+  expect(examPlan(2396, 0, today, '2027-03-30', 14)).toEqual({ days: 76, goal: 32 })
+  expect(examPlan(60, 10, today, '2027-01-02', 0)).toEqual({ days: 3, goal: 24 })
+  expect(examPlan(60, 80, today, '2027-01-02', 0)).toEqual({ days: 3, goal: 30 })
+  expect(examPlan(60, 80, today, '2026-12-31', 0)).toEqual({ days: 1, goal: 140 })
+  expect(examPlan(1000, 0, today, '2027-01-13', 14)).toBeUndefined()
+  expect(examPlan(1000, 0, today, '', 14)).toBeUndefined()
+  expect(examPlan(0, 5, today, '2027-01-25', 14)).toBeUndefined()
+})
 const first = { key: '0-0', word: { name: 'cancel', trans: ['vt. 取消'] } }
 const second = { key: '0-1', word: { name: 'explosive', trans: ['adj. 爆炸的'] } }
 const now = +new Date(2026, 11, 31, 23, 59, 45)
@@ -326,4 +347,89 @@ test('only rated cards have a decay estimate', () => {
   expect(recallEstimate(due, now)).toBe(100)
   expect(recallEstimate(due, now + 86400000)).toBeLessThan(100)
   expect(recallEstimate(due, now + 5 * 86400000)).toBeLessThan(recallEstimate(due, now + 86400000)!)
+})
+
+test('手动延后只改计划，不伪造评分，旧版无依据的三连记录不再显示', () => {
+  const st: Progress = fixture()
+  expect(postponeCurrent(st, now)).toBeUndefined()
+  advance(st, undefined, now)
+  const undo = postponeCurrent(st, now)!
+  expect(st.due[first.key]).toMatchObject({
+    interval: 90,
+    postponed: true,
+    at: now + 90 * 86400000,
+    streak: 0,
+  })
+  expect(st.due[first.key].memory).toBeUndefined()
+  const restored = decode(encode(st)).progress
+  expect(restored.due[first.key]).toMatchObject({ postponed: true, streak: 0 })
+  const old = restored.due[first.key]
+  delete old.postponed
+  old.streak = 3
+  expect(decode(encode(restored)).progress.due[first.key].streak).toBe(0)
+  expect(undo(st)).toBe(true)
+  expect(st.session).toMatchObject({ revealed: true, completed: 0, position: 0 })
+  expect(st.days).toEqual({})
+  expect(st.due).toEqual({})
+  expect(st.cursor).toEqual({})
+  expect(undo(st)).toBe(false)
+  expect(advance(st, Rating.Good, now)).toBe('completed')
+  expect(st.days[dateKey(new Date(now))]).toBe(1)
+  expect(st.due[first.key].streak).toBe(1)
+  expect(st.due[first.key].postponed).toBeUndefined()
+})
+
+test('自然增长至 90 天的间隔在备份恢复后保留已有的真实连续评分', () => {
+  const st: Progress = fixture()
+  const item = st.session!.items[0]
+  const first = schedule(item, undefined, now, Rating.Good)
+  const second = schedule(item, first, now + 86400000, Rating.Good)
+  const third = schedule(item, second, now + 3 * 86400000, Rating.Good)
+  st.due[item.key] = schedule(item, { ...third, interval: 50 }, now + 6 * 86400000)
+  expect(decode(encode(st)).progress.due[item.key]).toMatchObject({
+    interval: 90,
+    streak: 3,
+    postponed: false,
+  })
+})
+
+test('撤销延后还原原评分、暂停组与复习次数，后续学习不会被旧撤销覆盖', () => {
+  const st: Progress = fixture()
+  const item = st.session!.items[0]
+  item.kind = 'review'
+  st.session!.mode = 'review'
+  st.paused = { timed: { ...fixture().session, plan: 'timed', items: [{ ...item, marked: true }] } }
+  const prior = schedule(item, undefined, now - 1000, Rating.Good)
+  st.due[first.key] = prior
+  advance(st, undefined, now)
+  const undo = postponeCurrent(st, now)!
+  expect(st.due[first.key].memory).toBe(prior.memory)
+  expect(st.due[first.key].streak).toBe(1)
+  expect(st.paused).toBeUndefined()
+  expect(st.stats[dateKey(new Date(now))].reviews).toBe(1)
+  const copy = { ...st }
+  expect(undo(copy)).toBe(true)
+  expect(copy.paused?.timed?.items[0]).toMatchObject({ key: first.key, marked: true })
+  expect(st.due[first.key]).toBe(prior)
+  expect(st.stats).toEqual({})
+  const next: Progress = fixture()
+  advance(next, undefined, now)
+  const stale = postponeCurrent(next, now)!
+  finishWord(next)
+  expect(stale(next)).toBe(false)
+  expect(next.cursor[0]).toBe(2)
+})
+
+test('统计与复习计划使用同一自然日，今天包含过去到期和稍后到期', () => {
+  const st = emptyProgress()
+  const times = [now - 86400000, now, now + 1000, now + 15000, now + 86415000, now + 7 * 86400000]
+  for (const [i, at] of times.entries())
+    st.due[i] = { at, interval: [0, 1, 3, 13, 14, 90][i], word: first.word }
+  const calendar = reviewForecast(st.due, now)
+  expect(calendar.map((day) => day.count)).toEqual([3, 1, 1, 0, 0, 0, 0])
+  expect(calendar[1].key).toBe('2027-01-01')
+  expect(reviewCounts(st.due, new Date(now))).toEqual({ ready: 2, later: 1 })
+  expect(plan(st.due, new Date(now)).groups.map((list) => list.length)).toEqual([2, 1, 1, 2])
+  expect(intervalBreakdown(st.due)).toEqual({ fresh: 2, growing: 2, longTerm: 2, total: 6 })
+  expect(heatmap(st, 16, now)).toHaveLength(112)
 })

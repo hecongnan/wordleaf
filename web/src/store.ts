@@ -21,7 +21,7 @@ import {
   alignDaily,
   dayStats,
   learningPlan,
-  masterCurrentItem,
+  postponeCurrent,
   nextAction,
   previous,
   pruneFuzzySession,
@@ -75,14 +75,21 @@ export const storageWarning = signal('')
 export const tick = signal(Date.now())
 export const searchQuery = signal('')
 export const transition = signal<'forward' | 'back' | 'reveal' | 'enter'>('enter')
-type NoticeOptions = { undo?: () => boolean; undone?: boolean; ms?: number }
+type NoticeOptions = {
+  sparkle?: boolean
+  untilNextCard?: boolean
+  undo?: () => boolean
+  undone?: boolean
+  ms?: number
+}
 type Notice = NoticeOptions & { message: string; expires: number }
 export const notice = signal<Notice | null>(null)
 
 let timer = 0
-export function notify(message: string, { undo, undone, ms = undo ? 6000 : 3200 }: NoticeOptions = {}) {
+export function notify(message: string, options: NoticeOptions = {}) {
+  const ms = options.ms ?? (options.undo ? 6000 : 3200)
   clearTimeout(timer)
-  notice.value = { message, undo, undone, expires: performance.now() + ms }
+  notice.value = { ...options, message, expires: performance.now() + ms }
   timer = window.setTimeout(() => {
     notice.value = null
   }, ms)
@@ -90,16 +97,23 @@ export function notify(message: string, { undo, undone, ms = undo ? 6000 : 3200 
 export function undoNotice() {
   const msg = notice.peek()
   if (msg?.undo && performance.now() < msg.expires && msg.undo()) {
-    changed()
+    changed(!!msg.untilNextCard)
     notify('已撤销', { undone: true })
   }
+}
+function clearCardNotice() {
+  if (notice.peek()?.untilNextCard) notice.value = null
 }
 export function report(error: unknown) {
   notify(error instanceof Error ? error.message : '操作失败，请重试。')
 }
-export function voice(text: string, accent = progress.peek().settings.accent) {
+export function voice(
+  text: string,
+  accent = progress.peek().settings.accent,
+  onError: (message: string) => void = notify,
+) {
   const rate = progress.peek().settings.slowSpeech ? 0.72 : 0.93
-  speak(text, accent, notify, rate).catch(() => notify('发音暂时不可用。'))
+  speak(text, accent, onError, rate).catch(() => onError('发音暂时不可用。'))
 }
 
 let saveTimer = 0
@@ -139,8 +153,18 @@ export function changed(immediate = false) {
   saveTimer = window.setTimeout(save, Math.min(300, saveDeadline - now))
 }
 export function configure(settings: Partial<Preferences>) {
-  Object.assign(progress.peek().settings, settings)
+  const st = progress.peek()
+  if (settings.listening !== undefined && st.session) delete st.session.readInstead
+  Object.assign(st.settings, settings)
   changed(true)
+}
+
+export function readThisGroup() {
+  const session = progress.peek().session
+  if (!session || expireSession()) return
+  stopSpeaking()
+  session.readInstead = true
+  changed()
 }
 
 export async function changeGoal(goal: number) {
@@ -281,7 +305,7 @@ function showPage(target: Page) {
   })
   document.title = '词叶 · ' + pages[target]
 }
-export function navigate(target: Page, replace = false) {
+export function navigate(target: Page, replace = false, view?: Record<string, string>) {
   const current = page.peek()
   if (target === current || replace) {
     // Switching groups on the same study route keeps the original exit path.
@@ -290,7 +314,7 @@ export function navigate(target: Page, replace = false) {
   } else {
     if (window.scrollY !== (history.state?.scrollY ?? 0))
       history.replaceState({ ...history.state, scrollY: window.scrollY }, '')
-    history.pushState({ from: current }, '', '#' + target)
+    history.pushState({ from: current, view }, '', '#' + target)
   }
   showPage(target)
 }
@@ -386,6 +410,7 @@ export function step(grade?: Grade, skip = false) {
   const st = progress.peek()
   if (!st.session || busy.peek()) return
   trackTime()
+  clearCardNotice()
   if (skip) st.session.revealed = true
   const action = advance(st, grade)
   if (action === 'rate') {
@@ -398,16 +423,26 @@ export function step(grade?: Grade, skip = false) {
   transition.value = action === 'revealed' ? 'reveal' : 'forward'
   changed(st.session.position === st.session.items.length)
 }
-export function masterWord() {
+export function postponeWord() {
   if (expireSession()) return
   const st = progress.peek()
   if (!st.session || busy.peek()) return
   trackTime()
-  if (!masterCurrentItem(st)) return
+  const undo = postponeCurrent(st)
+  if (!undo) return notify('该词暂时无法延后，请继续正常学习。')
   stopSpeaking()
   transition.value = 'forward'
   changed(st.session.position === st.session.items.length)
-  notify('已标熟，90 天内不再提醒')
+  notify('已延后 90 天复习', {
+    untilNextCard: true,
+    undo: () => {
+      if (expireSession() || !undo(progress.peek())) return false
+      stopSpeaking()
+      transition.value = 'back'
+      activeSince = Date.now()
+      return true
+    },
+  })
 }
 export async function goPrevious() {
   const s = progress.peek().session
@@ -416,6 +451,7 @@ export async function goPrevious() {
   const words = !s.position && s.start ? (await loadBook(s.book)).words : undefined
   if (s !== progress.peek().session || !previous(s, words)) return
   stopSpeaking()
+  clearCardNotice()
   transition.value = 'back'
   changed()
 }
@@ -423,6 +459,8 @@ export function jumpTo(index: number) {
   const s = progress.peek().session
   if (!s || index < 0 || index > s.completed || index >= s.items.length) return
   trackTime()
+  stopSpeaking()
+  clearCardNotice()
   transition.value = index < s.position ? 'back' : 'forward'
   s.position = index
   s.revealed = index < s.completed
@@ -437,7 +475,7 @@ export function mark(entry: Entry, item?: StudyItem) {
     return
   }
   changed()
-  notify('已加入模糊单词', { undo, ms: item ? 3000 : 6000 })
+  notify('已加入模糊单词', { undo, sparkle: true, ms: item ? 3000 : 6000 })
 }
 export function remove(ids: string[]) {
   const undo = removeMarks(progress.peek(), ids, page.peek() === 'study')

@@ -140,6 +140,61 @@ dialog::backdrop {
 }
 
 /* Grouped Settings layout */
+.backup-compare {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.89rem;
+  font-variant-numeric: tabular-nums;
+}
+.backup-compare :is(th, td) {
+  text-align: right;
+  border-bottom: 1px solid var(--rule);
+  padding: 7px 2px;
+}
+.backup-compare th:first-child {
+  text-align: left;
+  max-width: 11em;
+}
+.backup-compare th {
+  color: var(--muted);
+  font-weight: 500;
+}
+dialog .decrease {
+  color: var(--alert);
+  font-weight: 550;
+}
+.exam-plan {
+  border-block: 1px solid var(--rule);
+  font-size: 0.9rem;
+}
+.exam-plan summary,
+.exam-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 44px;
+}
+.exam-plan summary {
+  list-style: none;
+  font-weight: 550;
+}
+.exam-plan small {
+  display: block;
+  margin-bottom: 8px;
+}
+.exam-plan input {
+  max-width: 100%;
+}
+.exam-result {
+  color: var(--muted);
+  font-size: 0.85rem;
+  flex-wrap: wrap;
+  padding-block: 5px 10px;
+}
+.exam-result b {
+  color: var(--ink);
+}
 .settings {
   display: grid;
   gap: 14px;
@@ -386,7 +441,7 @@ dialog::backdrop {
 }
 .toast button {
   pointer-events: auto;
-  min-height: 30px;
+  min-height: 36px;
   flex: none;
   margin-left: 2px;
   padding: 0 10px;
@@ -455,5 +510,41 @@ dialog::backdrop {
     font-size: 0.85rem;
     bottom: calc(18px + var(--bottom));
     padding: 10px 14px;
+  }
+}
+
+/* One short burst on a new bookmark, never on removal or undo. */
+:root[data-motion='full'] .toast-mark.sparkle {
+  position: relative;
+}
+:root[data-motion='full'] .toast-mark.sparkle::before {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  box-shadow:
+    0 -16px,
+    11px -10px,
+    16px 2px,
+    9px 12px,
+    -4px 15px,
+    -13px 9px,
+    -16px -4px,
+    -10px -13px;
+  pointer-events: none;
+  animation: bookmark-burst 0.44s var(--ease) both;
+}
+@keyframes bookmark-burst {
+  from {
+    transform: scale(0.46);
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.42) rotate(15deg);
+    opacity: 0;
   }
 }

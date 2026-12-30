@@ -7,6 +7,7 @@ export interface Android {
   saveProgress(text: string): boolean
   speak(text: string): boolean
   speakEnglish?(text: string, accent: string): boolean
+  speakWithRate?(text: string, accent: string, rate: number, id: number): boolean
   stopSpeaking?(): void
   versionName(): string
   exportBackup(text: string, name: string): void

@@ -143,13 +143,31 @@ export function clean(
     if (result.due[ref]?.at <= value.at) continue
     const memory = memorySchema.optional().safeParse(value.memory)
     check(memory.success)
+    // In v2.1 a manual 90-day delay set streak to at least three without a
+    // rating. Keep the deadline while removing streaks unsupported by reviews.
+    const legacyDelay =
+      value.interval === 90 &&
+      value.postponed === undefined &&
+      int(value.streak) &&
+      value.streak >= 3 &&
+      value.studiedAt !== memory.data?.lastReviewAt
     result.due[ref] = {
       word,
       interval: value.interval,
       at: value.at,
       memory: memory.data,
       studiedAt: validTime(value.studiedAt) ? value.studiedAt : undefined,
-      streak: int(value.streak) ? value.streak : 0,
+      streak:
+        memory.data &&
+        memory.data.rating >= 3 &&
+        int(value.streak) &&
+        value.streak <= memory.data.reps &&
+        !legacyDelay
+          ? value.streak
+          : 0,
+      ...(value.interval === 90 && typeof value.postponed === 'boolean'
+        ? { postponed: value.postponed }
+        : {}),
     }
   }
   for (const [key, value] of pairs('fuzzy', true)) {

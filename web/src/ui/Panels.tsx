@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import {
   BookmarkCheck,
   Check,
@@ -11,7 +11,8 @@ import {
 import { version } from '../../../package.json'
 import { books } from '../data/catalog'
 import { dateKey, wordId, type Preferences } from '../data/model'
-import { dailyRemaining, estimatedCount, sessionFor } from '../learning/session'
+import { dailyRemaining, estimatedCount, examPlan, sessionFor } from '../learning/session'
+import { localMidnight } from '../learning/schedule'
 import { android } from '../platform/storage'
 import {
   busy,
@@ -35,6 +36,77 @@ import { Dialog } from './shared'
 import { WordPanel } from './Definition'
 import { EntryList } from './EntryList'
 
+function ExamPlanner({ goal, onChoose }: { goal: number; onChoose: (goal: number) => void }) {
+  const details = useRef<HTMLDetailsElement>(null)
+  const [exam, setExam] = useState('')
+  const [reserve, setReserve] = useState(14)
+  const st = progress.value
+  const book = books[st.selected]
+  const remaining = book.total - (st.cursor[st.selected] || 0)
+  const now = new Date()
+  const today = dateKey(now)
+  const plan = examPlan(remaining, st.days[today] || 0, today, exam, reserve)
+  if (!st.chosen || !remaining) return null
+  return (
+    <details class="exam-plan" ref={details}>
+      <summary>
+        按考试日期估算 <ChevronDown size={16} />
+      </summary>
+      <small>
+        {book.title}还剩 {remaining} 词。从今天算起，不含考试当天。
+      </small>
+      <label class="setting">
+        考试日期
+        <input
+          type="date"
+          value={exam}
+          min={dateKey(localMidnight(now, 1))}
+          onInput={(e) => setExam(e.currentTarget.value)}
+        />
+      </label>
+      <label class="setting">
+        预留复习时间
+        <select value={reserve} onChange={(e) => setReserve(+e.currentTarget.value)}>
+          {[0, 7, 14, 30].map((n) => (
+            <option key={n} value={n}>
+              {n ? n + ' 天' : '不预留'}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div role="status" class="exam-result">
+        {!exam ? (
+          '日期仅用于本次估算。'
+        ) : !plan ? (
+          '请选更晚的考试日期，或减少复习时间。'
+        ) : plan.goal > 200 ? (
+          '每天需学 ' + plan.goal + ' 词，超出每日 200 词上限。请减少预留时间或调整计划。'
+        ) : (
+          <>
+            <span>
+              可学 {plan.days} 天，每天建议 <b>{plan.goal} 词</b>
+            </span>
+            <button
+              class="quiet"
+              type="button"
+              disabled={goal === plan.goal}
+              onClick={() => {
+                onChoose(plan.goal)
+                if (details.current) {
+                  details.current.open = false
+                  details.current.querySelector('summary')?.focus()
+                }
+              }}
+            >
+              {goal === plan.goal ? '已填入' : '采用建议'}
+            </button>
+          </>
+        )}
+      </div>
+    </details>
+  )
+}
+
 function Goal({ onBack }: { onBack?: () => void }) {
   const [goal, setGoal] = useState(progress.peek().goal)
   const learned = progress.value.days[dateKey()] || 0
@@ -43,6 +115,7 @@ function Goal({ onBack }: { onBack?: () => void }) {
     <Dialog title="每日新词目标" onBack={onBack}>
       <form
         class="stack"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault()
           if (!valid) return
@@ -68,6 +141,7 @@ function Goal({ onBack }: { onBack?: () => void }) {
             onInput={(e) => setGoal(e.currentTarget.valueAsNumber)}
           />
         </label>
+        <ExamPlanner goal={goal} onChoose={setGoal} />
         <small role="status">
           {valid
             ? '今天已学 ' +
@@ -145,6 +219,8 @@ function Duration() {
 
 function History() {
   const s = progress.value.session!
+  const hideCurrent =
+    progress.value.settings.listening && !s.readInstead && (!s.revealed || s.position < s.completed)
   const viewed = s.items.slice(0, s.completed + 1)
   const history = Math.max(
     0,
@@ -156,7 +232,7 @@ function History() {
         {viewed.map(({ key, word, kind }, i) => (
           <button key={i} onClick={() => jumpTo(i)} aria-current={i === s.position ? 'step' : undefined}>
             <span class="ordinal">{kind === 'past' ? '此前' : '第 ' + (i - history + 1) + ' 词'}</span>
-            <b lang="en">{word.name}</b>
+            {hideCurrent && i === s.completed ? <b>听音题</b> : <b lang="en">{word.name}</b>}
             {progress.value.fuzzy[wordId(key, word.name)] && (
               <BookmarkCheck size={16} aria-label="模糊单词" />
             )}
@@ -225,9 +301,11 @@ export function SettingsContent({ inStudy }: { inStudy: boolean }) {
           />
         </label>
         <small>
-          {prefs.listening
-            ? '背词时先朗读并隐藏拼写，点击词卡同时揭晓单词与释义。'
-            : '直接显示英文单词，适合常规看词回忆。'}
+          {inStudy && prefs.listening && st.session?.readInstead
+            ? '本组已改为看词，下组恢复听音。'
+            : prefs.listening
+              ? '背词时先朗读并隐藏拼写，点击词卡同时揭晓单词与释义。'
+              : '直接显示英文单词，适合常规看词回忆。'}
         </small>
         <label class="setting">
           双击加入模糊单词
@@ -427,9 +505,15 @@ function Help({ onBack }: { onBack?: () => void }) {
         <dt>标记模糊词</dt>
         <dd>点书签加入，3 秒内可以撤销。可在背词设置中开启双击标记，模糊词专项复习时仅用书签标记。</dd>
         <dt>发音</dt>
-        <dd>长按单词或英文例句，或点击扬声器朗读。</dd>
+        <dd>长按单词或英文例句，或点击扬声器朗读。听音失败时可重试，也可只在本组改看单词。</dd>
+        <dt>延后复习</dt>
+        <dd>
+          揭晓后可将复习延后 90 天。手动延后不会增加连续记住的次数，在操作下一张词卡前可通过提示撤销。
+        </dd>
         <dt>键盘操作</dt>
-        <dd>空格或 → 前进，← 回看，M 标记，K 标熟，S 或 V 朗读，数字 1 至 4 评分，Esc 退出。</dd>
+        <dd>
+          空格或 → 前进，← 回看，M 标记，K 延后 90 天复习，S 或 V 朗读，数字 1 至 4 评分，Esc 退出。
+        </dd>
       </dl>
     </Dialog>
   )

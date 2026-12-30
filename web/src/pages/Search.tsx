@@ -7,6 +7,7 @@ import { bookOf, normalize, onlineQuery, type Entry } from '../data/model'
 import { lookup } from '../platform/dictionary'
 import { panel, progress, searchQuery } from '../store'
 import { WordLabel } from '../ui/EntryList'
+import { highlightMatch } from '../ui/Definition'
 import { Empty, Heading, MarkButton, Sound } from '../ui/shared'
 
 const RECENT_KEY = 'wordleaf-recent'
@@ -36,9 +37,16 @@ function Result({
   update?: (result: Entry) => void
   onPick?: (name: string) => void
 }) {
-  const { word } = entry
+  const { word, highlight } = entry
   const { senses, related } = definitionRows(word)
-  const gloss = senses[0]
+  const first = senses[0]
+  const gloss = first ? (first.prefix + ' ' + first.body).trim() : related[0]?.text
+  const match =
+    highlight &&
+    (senses.find((s) => s.body.includes(highlight)) ??
+      related
+        .map((r) => ({ prefix: r.term || '', body: r.text }))
+        .find((s) => s.body.includes(highlight)))
   return (
     <li class="word-row search-row">
       <button
@@ -56,7 +64,16 @@ function Result({
               {entry.editions && ' 等 ' + entry.editions.length + ' 本词书'}
             </>
           }
-          gloss={gloss ? (gloss.prefix + ' ' + gloss.body).trim() : related[0]?.text}
+          gloss={
+            match ? (
+              <>
+                {normalize(match.prefix) !== normalize(word.name) && match.prefix + ' '}
+                {highlightMatch(match.body, highlight, true)}
+              </>
+            ) : (
+              gloss
+            )
+          }
         />
         {word.online && !hasChinese(word.trans[0]) && (
           <small class="translation-note">中文翻译暂时不可用，点此打开详情重试</small>
@@ -69,7 +86,7 @@ function Result({
   )
 }
 
-function Online({ query }: { query: string }) {
+function Online({ query, onPick }: { query: string; onPick: (name: string) => void }) {
   const [entry, setEntry] = useState<Entry>()
   const [status, setStatus] = useState('')
   const [loading, setLoading] = useState(false)
@@ -100,7 +117,7 @@ function Online({ query }: { query: string }) {
   if (entry)
     return (
       <ul class="word-list">
-        <Result entry={entry} update={setEntry} />
+        <Result entry={entry} update={setEntry} onPick={onPick} />
       </ul>
     )
   return (
@@ -292,7 +309,7 @@ export function Search() {
               </div>
             </div>
           )}
-          {onlineQuery.test(q) && !searching && !exact && <Online key={q} query={q} />}
+          {onlineQuery.test(q) && !searching && !exact && <Online key={q} query={q} onPick={remember} />}
           {results.length > 0 && (
             <ul class="word-list">
               {results.slice(0, limit).map((entry) => (
@@ -300,7 +317,7 @@ export function Search() {
               ))}
             </ul>
           )}
-          {onlineQuery.test(q) && exact && <Online key={q} query={q} />}
+          {onlineQuery.test(q) && exact && <Online key={q} query={q} onPick={remember} />}
           {limit < results.length && (
             <button class="more-list secondary" onClick={() => setLimit(limit + 30)}>
               加载更多

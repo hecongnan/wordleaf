@@ -25,7 +25,7 @@ test.use({ ...phone, reducedMotion: 'reduce' })
 test('首页、当前词、回看和学习记录分别显示完成数和组内序号', async ({ page }) => {
   await prepare(page)
   const goal = page.getByRole('button', { name: /调整目标/ })
-  await expect(page.locator('.measures h1')).toHaveText('还剩 15 词')
+  await expect(page.locator('.measures h1')).toHaveText('剩余新词 15 词')
   await expect(goal).toContainText('今日已学 2 / 17 词')
   await button(page, '继续学习').tap()
   const position = page.locator('.position')
@@ -51,7 +51,7 @@ test('首页、当前词、回看和学习记录分别显示完成数和组内�
   await page.getByLabel('自定义目标').fill('8')
   await expect(page.getByRole('status').filter({ hasText: '保存后还剩 5 词' })).toBeVisible()
   await button(page, '保存目标').tap()
-  await expect(page.locator('.measures h1')).toHaveText('还剩 5 词')
+  await expect(page.locator('.measures h1')).toHaveText('剩余新词 5 词')
 })
 
 for (const precise of [false, true]) {
@@ -136,7 +136,7 @@ test('学习统计逐日切换词数与次数，柱高只跟随所选单位', as
   const [zero, reviews] = await heights()
   expect(zero).toBe(0)
   expect(reviews).toBeGreaterThan(0)
-  await expect(columns.last()).toHaveAccessibleName('12月27日，新学 2 词，复习 6 次')
+  await expect(columns.last()).toHaveAccessibleName('12月27日 周日 6 次复习，新学 2 词')
   await columns.nth(5).tap()
   await expect(page.locator('.activity p')).toHaveText('12月26日 · 新学 4 词 · 复习 0 次')
   await button(page, '近 30 天').tap()

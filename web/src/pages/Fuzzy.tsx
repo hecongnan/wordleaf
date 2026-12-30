@@ -25,6 +25,7 @@ export function Fuzzy() {
         count: st.marks[id] || 1,
         misses: due?.memory?.lapses || 0,
         streak: due?.streak || 0,
+        postponed: due?.postponed,
         last: due?.studiedAt ?? due?.memory?.lastReviewAt,
       }
     })
@@ -154,6 +155,7 @@ export function Fuzzy() {
                   {[
                     source === 'all' && m.sourceTitle,
                     m.count > 1 && '标记 ' + m.count + ' 次',
+                    m.postponed && '已延后复习',
                     m.streak >= 3 && '连续记住 ' + m.streak + ' 次',
                     m.last &&
                       '上次 ' +

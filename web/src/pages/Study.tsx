@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
   BookmarkCheck,
   Check,
-  CheckCheck,
+  CalendarClock,
   ChevronDown,
   Ellipsis,
   Headphones,
@@ -15,22 +15,25 @@ import {
 import type { Grade } from 'ts-fsrs'
 import { dateKey, sessionKind, wordId, type Progress, type Session } from '../data/model'
 import { resolveEntry } from '../data/library'
-import { preview, ratings } from '../learning/schedule'
-import { dailyRemaining, nextAction, reviewTarget } from '../learning/session'
+import { preview, ratings, reviewCounts } from '../learning/schedule'
+import { dailyRemaining, nextAction, reviewBatch, reviewTarget } from '../learning/session'
 import { Definition, phonetic } from '../ui/Definition'
 import { useCardGestures } from '../ui/gestures'
-import { speaking } from '../platform/audio'
+import { speaking, stopSpeaking } from '../platform/audio'
 import {
   busy,
   exitStudy,
   goPrevious,
   launch,
   mark,
-  masterWord,
+  postponeWord,
   navigate,
+  notice,
+  notify,
   page,
   panel,
   progress,
+  readThisGroup,
   startNext,
   step,
   toggleMark,
@@ -40,15 +43,22 @@ import {
   studyClock,
 } from '../store'
 
+const celebrated = new WeakSet<Session>()
+
 function Summary({ s, st }: { s: Session; st: Progress }) {
   const learned = s.items.filter((e) => e.kind === 'learn').length
   const reviewed = s.items.filter((e) => e.kind === 'fuzzy' || e.kind === 'review').length
   const marked = s.items.filter((e) => e.kind !== 'past' && st.fuzzy[wordId(e.key, e.word.name)])
   const now = new Date()
-  const { action, label } = nextAction(st, now)
+  const { ready } = reviewCounts(st.due, now)
+  const { action, label } = nextAction(st, now, ready)
   const today = st.days[dateKey(now)] || 0
   const reached = today >= st.goal
   const achieved = reached && today - learned < st.goal
+  const [celebrate] = useState(() => achieved && !celebrated.has(s))
+  useEffect(() => {
+    if (celebrate) celebrated.add(s)
+  }, [celebrate, s])
   const summary = [
     learned && '新学 ' + learned + ' 词',
     reviewed && '复习 ' + reviewed + ' 次',
@@ -69,13 +79,18 @@ function Summary({ s, st }: { s: Session; st: Progress }) {
   return (
     <section class="summary">
       <div class="summary-page">
-        <span class="summary-badge" aria-hidden="true">
+        <span class={'summary-badge' + (celebrate ? ' celebrate' : '')} aria-hidden="true">
           <Check size={22} />
         </span>
         <h1>{achieved ? '今日目标已达成' : '本组学习完成'}</h1>
         <p>本组{summary.join(' · ')}</p>
         <div class="stack">
           {!reached && next}
+          {s.mode === 'review' && ready > 0 && action !== 'review' && (
+            <button class="secondary" disabled={busy.value} onClick={() => launch({ mode: 'review' })}>
+              再复习 {Math.min(ready, reviewBatch)} 词 <ArrowRight size={16} />
+            </button>
+          )}
           <button class={reached ? 'primary' : 'quiet'} onClick={() => navigate('home', true)}>
             回到首页
           </button>
@@ -114,7 +129,17 @@ export function Study() {
   const longTitle = entry && entry.word.name.length >= 13
   const revealed = s.revealed
   const old = s.position < s.completed
-  const listening = st.settings.listening && !revealed && !old
+  const listening = st.settings.listening && !s.readInstead && !revealed && !old
+  const [failure, setFailure] = useState<{ item: typeof item; message: string }>()
+  const problem = failure?.item === item ? failure?.message : undefined
+  function playWord(automatic = false) {
+    if (!entry) return
+    setFailure(undefined)
+    voice(entry.word.name, st.settings.accent, (message) => {
+      if (listening) setFailure({ item, message })
+      else if (!automatic || !notice.peek()?.undo) notify(message)
+    })
+  }
   const precise = st.settings.precise && !!entry
   const rating = precise && revealed && !old
   const marked = entry && !!st.fuzzy[wordId(entry.key, entry.word.name)]
@@ -160,9 +185,15 @@ export function Study() {
     previous: back,
     read: voice,
   })
+  // Resume audio after closing settings only when the current question needs it.
+  const prompt = !!entry && listening && !blocked
   useEffect(() => {
-    if (entry && (st.settings.autoSpeak || st.settings.listening) && !old) voice(entry.word.name)
-  }, [id])
+    if (prompt || (st.settings.autoSpeak && !old && !s.readInstead && !revealed && !blocked))
+      playWord(true)
+  }, [item, prompt])
+  useLayoutEffect(() => {
+    stopSpeaking()
+  }, [blocked])
   useLayoutEffect(() => {
     const host = sheet.current
     if (!host) return
@@ -184,8 +215,8 @@ export function Study() {
       else if (!entry) return
       else if (key === ' ' || key === 'enter' || key === 'arrowright') flip()
       else if (key === 'm') toggleMark(entry, item)
-      else if (key === 'k' && revealed && !old) masterWord()
-      else if (key === 's' || key === 'v') voice(entry.word.name)
+      else if (key === 'k' && revealed && !old) postponeWord()
+      else if (key === 's' || key === 'v') playWord()
       else if (rating && /^[1-4]$/.test(key)) flip(ratings[Number(key) - 1].grade)
       else return
       event.preventDefault()
@@ -224,7 +255,7 @@ export function Study() {
       aria-label="朗读单词"
       title="朗读单词"
       aria-keyshortcuts="S V"
-      onClick={() => voice(entry.word.name)}
+      onClick={() => playWord()}
     >
       <Volume2 size={20} />
     </button>
@@ -279,11 +310,25 @@ export function Study() {
                     class={'listen-veil' + (speaking.value ? ' is-speaking' : '')}
                     data-control
                     aria-label="再听一遍"
-                    onClick={() => voice(entry.word.name)}
+                    onClick={() => playWord()}
                   >
                     <Headphones size={26} />
                   </button>
-                  <p class="listen-hint">听音辨义 · 点击卡片查看拼写与释义</p>
+                  {problem ? (
+                    <div class="listen-recovery" data-control>
+                      <p role="alert">{problem}</p>
+                      <div class="actions centered">
+                        <button class="secondary" onClick={() => playWord()}>
+                          重试朗读
+                        </button>
+                        <button class="primary" onClick={readThisGroup}>
+                          本组改看词
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p class="listen-hint">听音辨义 · 点击卡片查看拼写与释义</p>
+                  )}
                 </div>
               ) : (
                 <button class="headword" data-say={entry.word.name} aria-describedby="tap-help">
@@ -309,10 +354,10 @@ export function Study() {
                     class="quiet master-btn"
                     data-control
                     aria-keyshortcuts="K"
-                    onClick={masterWord}
+                    onClick={postponeWord}
                   >
-                    <CheckCheck size={15} />
-                    已掌握，不再提醒
+                    <CalendarClock size={15} />
+                    90 天后再复习
                   </button>
                 </div>
               )}
@@ -340,7 +385,7 @@ export function Study() {
             {!precise && previous}
             {entry ? (
               <>
-                {!precise && speak}
+                {!precise && !listening && speak}
                 <button
                   id="tap-help"
                   class={'tap-help' + (revealed ? ' revealed' : '')}
@@ -365,9 +410,11 @@ export function Study() {
         )}
         {entry && (
           <div class="study-shortcuts" aria-hidden="true">
-            <span>
-              <kbd>Space</kbd> {revealed ? '下一个' : '看释义'}
-            </span>
+            {!rating && (
+              <span>
+                <kbd>Space</kbd> {revealed ? '下一个' : '看释义'}
+              </span>
+            )}
             <span>
               <kbd>←</kbd> 回看
             </span>
@@ -384,14 +431,18 @@ export function Study() {
             )}
             {revealed && !old && (
               <span>
-                <kbd>K</kbd> 标熟
+                <kbd>K</kbd> 延后 90 天
               </span>
             )}
           </div>
         )}
       </footer>
       <div class="sr-only" role="status">
-        {entry ? entry.word.name + (revealed ? '，' + entry.word.trans.join('。') : '') : '本组学习完成'}
+        {!entry
+          ? '本组学习完成'
+          : listening
+            ? '听音题，可重播或揭晓'
+            : entry.word.name + (revealed ? '，' + entry.word.trans.join('。') : '')}
       </div>
     </main>
   )

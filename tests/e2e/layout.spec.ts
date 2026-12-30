@@ -124,6 +124,7 @@ test.describe('移动端', () => {
         expect(head.y).toBeGreaterThanOrEqual(42)
         if (route === 'home' && width < 700) await expect(page.locator('.launch')).toBeInViewport()
         if (route === 'stats') {
+          if (width === 320) await audit(page, '每周学习统计')
           await button(page, '近 30 天').click()
           await expect(page.locator('.columns button')).toHaveCount(30)
           await overflow(page)

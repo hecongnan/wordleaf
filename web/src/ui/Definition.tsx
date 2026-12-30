@@ -15,12 +15,29 @@ export function phonetic(word: Word) {
   )?.replace(/^\/|\/$/g, '')
 }
 
+export function highlightMatch(text: string, query?: string, compact = false) {
+  if (!query || !text.includes(query)) return text
+  const start = text.indexOf(query)
+  const before = compact && start > 10 ? '…' + text.slice(start - 7, start) : text.slice(0, start)
+  return (
+    <>
+      {before}
+      <mark class="query-match">{query}</mark>
+      {text.slice(start + query.length)}
+    </>
+  )
+}
+
 function Example({ word }: { word: Word }) {
   const [sentence, translation] = word.example!
-  const head = normalize(word.name)
+  const plain = (value: string) =>
+    normalize(value)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+  const head = plain(word.name)
   // Split into React text nodes: imported content is never interpreted as markup.
-  const exact = normalize(sentence).indexOf(head)
-  const pieces = sentence.split(/([a-zA-Z'’-]+)/)
+  const exact = plain(sentence).indexOf(head)
+  const pieces = sentence.split(/([a-zA-ZÀ-ÖØ-öø-ÿ'’-]+)/)
   const phrase = head.includes(' ') && exact >= 0
   return (
     <div class="example">
@@ -42,7 +59,7 @@ function Example({ word }: { word: Word }) {
             </>
           ) : (
             pieces.map((piece, i) => {
-              const key = normalize(piece)
+              const key = plain(piece)
               return key === head || lemmas(key).has(head) ? <strong key={i}>{piece}</strong> : piece
             })
           )}
@@ -53,7 +70,15 @@ function Example({ word }: { word: Word }) {
   )
 }
 
-export function Definition({ word, study = false }: { word: Word; study?: boolean }) {
+export function Definition({
+  word,
+  study = false,
+  highlight,
+}: {
+  word: Word
+  study?: boolean
+  highlight?: string
+}) {
   const { senses, related } = definitionRows(word)
   const [expanded, setExpanded] = useState(false)
   const visible = study && !expanded ? senses.slice(0, 3) : senses
@@ -67,7 +92,7 @@ export function Definition({ word, study = false }: { word: Word; study?: boolea
         {visible.map(({ prefix, body }, i) => (
           <div class="meaning" key={i}>
             {prefix && <span class="pos">{prefix}</span>}
-            <span>{body}</span>
+            <span>{highlightMatch(body, highlight)}</span>
           </div>
         ))}
         {word.english && <small>中文机译</small>}
@@ -92,7 +117,7 @@ export function Definition({ word, study = false }: { word: Word; study?: boolea
           {related.map(({ term, text }, i) => (
             <div key={i} class="related">
               {term && <b lang="en">{term}</b>}
-              <span>{text}</span>
+              <span>{highlightMatch(text, highlight)}</span>
             </div>
           ))}
         </details>
@@ -212,7 +237,7 @@ export function WordPanel({
             </div>
           )}
         </div>
-        <Definition word={word} key={entry.key} />
+        <Definition word={word} key={entry.key} highlight={initial.highlight} />
         {memory && recall !== undefined && (
           <details class="memory">
             <summary>

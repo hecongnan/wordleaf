@@ -1,3 +1,4 @@
+import { localMidnight } from './schedule'
 import { dateKey, type Due, type Progress } from '../data/model'
 
 export function records(st: Progress, days: number, now: number) {
@@ -50,30 +51,28 @@ export function heatmap(st: Progress, weeks: number, now: number) {
 }
 
 export function reviewForecast(due: Record<string, Due>, now: number) {
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
-  const dayMs = 86400000
+  const date = new Date(now)
   const buckets = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(+start + i * dayMs)
-    const label = i === 0 ? '今天' : i === 1 ? '明天' : i === 2 ? '后天' : d.getMonth() + 1 + '/' + d.getDate()
-    return { label, count: 0 }
+    const d = localMidnight(date, i)
+    const label =
+      i === 0 ? '今天' : i === 1 ? '明天' : i === 2 ? '后天' : d.getMonth() + 1 + '/' + d.getDate()
+    return { key: dateKey(d), label, count: 0, end: +localMidnight(date, i + 1) }
   })
   for (const item of Object.values(due)) {
-    const offset = Math.floor((item.at - +start) / dayMs)
-    if (offset <= 0) buckets[0].count++
-    else if (offset < 7) buckets[offset].count++
+    const bucket = buckets.find((day) => item.at < day.end)
+    if (bucket) bucket.count++
   }
   return buckets
 }
 
-export function masteryBreakdown(due: Record<string, Due>) {
+export function intervalBreakdown(due: Record<string, Due>) {
   let fresh = 0,
     growing = 0,
-    mastered = 0
+    longTerm = 0
   for (const item of Object.values(due)) {
-    if (item.interval >= 14) mastered++
+    if (item.interval >= 14) longTerm++
     else if (item.interval >= 3) growing++
     else fresh++
   }
-  return { total: fresh + growing + mastered, fresh, growing, mastered }
+  return { total: fresh + growing + longTerm, fresh, growing, longTerm }
 }

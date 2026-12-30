@@ -18,6 +18,28 @@ import {
 import { hydrate, loadBook, storedWord } from '../data/library'
 import { schedule, shortReview } from './schedule'
 
+export const reviewBatch = 20
+
+// Date-only keys are compared as calendar days, independent of local clock changes.
+// The exam itself and any final days reserved for revision do not add new words.
+export function examPlan(
+  remaining: number,
+  learned: number,
+  today: string,
+  exam: string,
+  reserve: number,
+) {
+  const days = (Date.parse(exam) - Date.parse(today)) / 86400000 - reserve
+  if (!Number.isInteger(days) || days < 1 || remaining <= 0) return
+  // A daily target may already have been exceeded today. In that case the
+  // available capacity is (days - 1) * goal, with zero required today.
+  const goal = Math.min(
+    Math.ceil((remaining + learned) / days),
+    days > 1 ? Math.ceil(remaining / (days - 1)) : Infinity,
+  )
+  return { days, goal }
+}
+
 export type StartOptions = {
   mode: Mode
   book?: number
@@ -148,7 +170,7 @@ export function nextAction(
   if (extra && extra.book === st.selected && remaining)
     return { action: extra === active ? 'resume' : 'extra', label: '继续学习' }
   if (sessionFor(st, 'review', today)) return { action: 'review', label: '继续复习' }
-  if (due) return { action: 'review', label: '复习 ' + Math.min(due, 20) + ' 词' }
+  if (due) return { action: 'review', label: '复习 ' + Math.min(due, reviewBatch) + ' 词' }
   if (remaining <= 0) return { action: 'books', label: '选择下一本' }
   return { action: 'extra', label: '再学 ' + Math.min(10, remaining) + ' 词' }
 }
@@ -210,7 +232,11 @@ export async function startSession(
     }
   } else {
     const limit =
-      mode === 'review' ? (options.count ?? 20) : minutes ? Math.min(5, Math.floor(count / 3)) : 0
+      mode === 'review'
+        ? (options.count ?? reviewBatch)
+        : minutes
+          ? Math.min(5, Math.floor(count / 3))
+          : 0
     const due = limit
       ? Object.entries(st.due)
           .filter(([, d]) => d.at <= +now)
@@ -322,6 +348,10 @@ function record(st: Progress, s: Session, item: StudyItem, now: number, grade?: 
       pendingMarks.set(item, { key, normal, short })
     } else st.due[key] = normal
   }
+  countCompletion(st, s, item, now)
+}
+
+function countCompletion(st: Progress, s: Session, item: StudyItem, now: number) {
   if (item.kind === 'learn') {
     const today = dateKey(new Date(now))
     st.cursor[s.book] = Math.min(books[s.book].total, (st.cursor[s.book] || 0) + 1)
@@ -346,34 +376,71 @@ export function advance(st: Progress, grade?: Grade, now = Date.now()) {
   return fresh ? 'completed' : 'revisited'
 }
 
-export function masterCurrentItem(st: Progress, now = Date.now()) {
+// Deferring is a scheduling choice, never evidence of recall. Keep the previous
+// due entry and just the affected session state so undo also works at group end.
+export function postponeCurrent(st: Progress, now = Date.now()) {
   const s = st.session
   const item = s?.items[s.position]
-  if (!s || !item || s.position !== s.completed) return false
-  reconcilePaused(st, item)
+  if (!s || !item || !s.revealed || s.position !== s.completed) return
   const { key, prior, occupied } = reviewTarget(st, item)
-  if (!occupied) {
-    if (item.originalKey && item.originalKey !== key && prior && prior === st.due[item.originalKey]) {
-      delete st.due[item.originalKey]
-    }
-    st.due[key] = {
-      word: item.word,
-      interval: 90,
-      at: now + 90 * 86400000,
-      studiedAt: now,
-      memory: prior?.memory,
-      streak: Math.max(3, (prior?.streak ?? 0) + 1),
+  if (occupied) return
+  const day = dateKey(new Date(now))
+  const index = s.position
+  const cursor = st.cursor[s.book]
+  const learned = st.days[day]
+  const reviewed = st.stats[day]?.reviews
+  const paused = st.paused
+  const original = item.originalKey
+  const from = original && original !== key && prior && st.due[original] === prior ? original : key
+  if (from !== key) delete st.due[from]
+  if (paused) {
+    st.paused = { ...paused }
+    for (const kind of sessionKinds) {
+      const other = paused[kind]
+      if (other && other.mode !== 'fuzzy') st.paused[kind] = { ...other, items: other.items.slice() }
     }
   }
-  if (item.kind === 'learn') {
-    const today = dateKey(new Date(now))
-    st.cursor[s.book] = Math.min(books[s.book].total, (st.cursor[s.book] || 0) + 1)
-    st.days[today] = Math.min(Number.MAX_SAFE_INTEGER, (st.days[today] || 0) + 1)
-  } else dayStats(st, now).reviews++
+  reconcilePaused(st, { ...item })
+  const deferred: Due = {
+    word: item.word,
+    interval: 90,
+    at: now + 90 * 86400000,
+    studiedAt: now,
+    memory: prior?.memory,
+    streak: prior?.streak ?? 0,
+    postponed: true,
+  }
+  st.due[key] = deferred
+  countCompletion(st, s, item, now)
   s.position++
-  s.completed = Math.max(s.completed, s.position)
+  s.completed++
   s.revealed = false
-  return true
+  return (current: Progress) => {
+    if (
+      current.session !== s ||
+      s.position !== index + 1 ||
+      s.completed !== index + 1 ||
+      s.revealed ||
+      current.due[key] !== deferred
+    )
+      return false
+    delete current.due[key]
+    if (prior) current.due[from] = prior
+    if (paused) current.paused = paused
+    if (item.kind === 'learn') {
+      if (cursor === undefined) delete current.cursor[s.book]
+      else current.cursor[s.book] = cursor
+      if (learned === undefined) delete current.days[day]
+      else current.days[day] = learned
+    } else {
+      const stats = current.stats[day]
+      stats.reviews = reviewed ?? 0
+      if (reviewed === undefined && !stats.seconds) delete current.stats[day]
+    }
+    s.completed = s.position = index
+    s.revealed = true
+    return true
+  }
 }
 
 export function addMark(st: Progress, entry: Entry, item?: StudyItem, now = Date.now()) {

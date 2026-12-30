@@ -1,16 +1,11 @@
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import { ArrowRight, ChevronDown } from 'lucide-preact'
-import {
-  heatmap,
-  masteryBreakdown,
-  records,
-  reviewForecast,
-  streakInfo,
-} from '../learning/records'
+import { heatmap, intervalBreakdown, records, reviewForecast, streakInfo } from '../learning/records'
 import { books } from '../data/catalog'
 import { useViewState } from '../ui/viewState'
-import { plan } from '../learning/schedule'
-import { sessionFor } from '../learning/session'
+import { dateKey } from '../data/model'
+import { plan, reviewCounts } from '../learning/schedule'
+import { sessionFor, reviewBatch } from '../learning/session'
 import { busy, launch, navigate, panel, progress, tick } from '../store'
 import { EntryList } from '../ui/EntryList'
 import { Empty, Heading } from '../ui/shared'
@@ -27,7 +22,20 @@ export function Review() {
   const st = progress.value
   const { groups, next } = plan(st.due, new Date(tick.value))
   const due = groups[0].length
-  const [expanded, setExpanded] = useViewState('expanded', [true, false, false, false])
+  const [day, setDay] = useViewState('reviewDay', '')
+  const [showGloss, setGloss] = useViewState('gloss', false)
+  const today = dateKey(new Date(tick.value))
+  const filtering = !!day && day >= today
+  const [expanded, setExpanded] = useViewState('expanded', [true, filtering, filtering, filtering])
+  const visible = filtering
+    ? groups.map((entries, i) =>
+        i === 0
+          ? day === today
+            ? entries
+            : []
+          : entries.filter(([, item]) => dateKey(new Date(item.at)) === day),
+      )
+    : groups
   const resume = sessionFor(st, 'review')
   const start = (
     <button class="primary" disabled={busy.value} onClick={() => launch({ mode: 'review' })}>
@@ -49,7 +57,25 @@ export function Review() {
         </Empty>
       ) : (
         <>
-          {!due && (
+          <div class="review-options">
+            {filtering ? (
+              <button class="quiet" onClick={() => setDay('')}>
+                查看全部计划
+              </button>
+            ) : (
+              <small>点击单词查看详情</small>
+            )}
+            <button class="quiet" aria-pressed={showGloss} onClick={() => setGloss(!showGloss)}>
+              {showGloss ? '隐藏释义' : '显示释义'}
+            </button>
+          </div>
+          {filtering && (
+            <div class="review-context">
+              {day === today ? '今天（含已到期）' : day.replace(/-/g, '/')} ·{' '}
+              {visible.reduce((n, group) => n + group.length, 0)} 词
+            </div>
+          )}
+          {!filtering && !due && (
             <div class="review-banner">
               <div>
                 <h2>{resume ? '上次的复习还未结束' : '当前已复习完毕'}</h2>
@@ -64,7 +90,7 @@ export function Review() {
               )}
             </div>
           )}
-          {groups.map(
+          {visible.map(
             (items, i) =>
               items.length > 0 && (
                 <section key={i} class="due-group">
@@ -83,12 +109,13 @@ export function Review() {
                     </h2>
                     {i === 0 && start}
                   </div>
-                  {i === 0 && due > 20 && (
-                    <p class="group-note">每组最多 20 词，优先复习最早到期的词。</p>
+                  {i === 0 && due > reviewBatch && (
+                    <p class="group-note">每组最多 {reviewBatch} 词，优先复习最早到期的词。</p>
                   )}
                   {expanded[i] && (
                     <EntryList
                       allowMark
+                      hideGloss={!showGloss}
                       items={items.map(([key, d]) => ({ ...d, key, id: key }))}
                       detail={i ? (d) => time(d.at, i === 3) : undefined}
                     />
@@ -138,10 +165,23 @@ export function Stats() {
     .filter((b) => b.count || b.id === st.selected)
   const streak = streakInfo(st, now)
   const heat = heatmap(st, 16, now)
+  const [heatKey, setHeatKey] = useViewState('heatDay', '')
+  const picked = heat.find((day) => day.key === heatKey) ?? heat[heat.length - 1]
+  const heatGrid = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const grid = heatGrid.current
+    const target = grid?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+    if (!grid || !target) return
+    const left = target.offsetLeft
+    if (left < grid.scrollLeft) grid.scrollLeft = left
+    if (left + target.offsetWidth > grid.scrollLeft + grid.clientWidth)
+      grid.scrollLeft = left + target.offsetWidth - grid.clientWidth
+  }, [picked.key])
+  const { ready, later } = reviewCounts(st.due, new Date(now))
   const forecast = reviewForecast(st.due, now)
   const forecastMax = Math.max(1, ...forecast.map((b) => b.count))
   const forecastTotal = forecast.reduce((s, b) => s + b.count, 0)
-  const mastery = masteryBreakdown(st.due)
+  const mastery = intervalBreakdown(st.due)
   return (
     <main class="content stats">
       <Heading
@@ -201,16 +241,24 @@ export function Stats() {
               {days.map((d, i) => (
                 <button
                   key={d.key}
-                  aria-label={d.date + '，新学 ' + d.learned + ' 词，复习 ' + d.reviews + ' 次'}
+                  aria-label={
+                    d.date +
+                    ' 周' +
+                    d.label +
+                    ' ' +
+                    (metric === 'learned'
+                      ? d.learned + ' 个新词，复习 ' + d.reviews + ' 次'
+                      : d.reviews + ' 次复习，新学 ' + d.learned + ' 词')
+                  }
                   title={d.date + ' · ' + d[metric] + ' ' + unit}
                   aria-pressed={d.key === current.key}
                   onClick={() => setFocus(days.length - 1 - i)}
                 >
+                  {range === 7 ? '周' + d.label : Number(d.key.slice(-2))}
                   <span class="bar">
                     {range === 7 && <span>{d[metric]}</span>}
                     <i style={{ height: (d[metric] / max) * 100 + '%' }} />
                   </span>
-                  {range === 7 ? '周' + d.label : Number(d.key.slice(-2))}
                 </button>
               ))}
             </div>
@@ -229,14 +277,37 @@ export function Stats() {
                 <small>累计 {streak.totalActive} 天</small>
               </div>
             </div>
-            <div class="heatmap" role="img" aria-label={'近 16 周学习打卡，连续 ' + streak.current + ' 天'}>
-              {heat.map((d) => (
-                <span
+            <div ref={heatGrid} class="heatmap" role="group" aria-label="近 16 周打卡，方向键选择日期">
+              {heat.map((d, index) => (
+                <button
                   key={d.key}
                   class={'heat-cell lv-' + d.level}
                   title={d.date + ' · 新学 ' + d.learned + ' 词 · 复习 ' + d.reviews + ' 次'}
+                  aria-label={
+                    d.date + ' 周' + d.label + '，新学 ' + d.learned + ' 词，复习 ' + d.reviews + ' 次'
+                  }
+                  aria-pressed={picked === d}
+                  tabIndex={picked === d ? 0 : -1}
+                  onClick={() => setHeatKey(d.key)}
+                  onKeyDown={(event) => {
+                    const delta: Record<string, number> = {
+                      ArrowLeft: -7,
+                      ArrowRight: 7,
+                      ArrowUp: -1,
+                      ArrowDown: 1,
+                    }
+                    if (!(event.key in delta)) return
+                    event.preventDefault()
+                    const next = index + delta[event.key]
+                    if (!heat[next]) return
+                    setHeatKey(heat[next].key)
+                    heatGrid.current?.querySelectorAll('button')[next].focus({ preventScroll: true })
+                  }}
                 />
               ))}
+            </div>
+            <div class="heat-detail" role="status">
+              {picked.date} 周{picked.label} · 新学 {picked.learned} 词 · 复习 {picked.reviews} 次
             </div>
           </div>
         </section>
@@ -248,40 +319,60 @@ export function Stats() {
             </div>
             <div class="forecast-bars">
               {forecast.map((b, i) => (
-                <div key={i} class={'forecast-col' + (i === 0 && b.count > 0 ? ' is-today' : '')}>
-                  <span class="forecast-val">{b.count || ''}</span>
+                <button
+                  key={b.key}
+                  class={'forecast-col' + (i === 0 && b.count > 0 ? ' is-today' : '')}
+                  disabled={!b.count}
+                  onClick={() => navigate('review', false, { reviewDay: b.key })}
+                >
+                  <small>{b.label} </small>
+                  <span class="forecast-val">
+                    {b.count || ''}
+                    <span class="sr-only">{b.count ? ' 词复习计划' : '无复习计划'}</span>
+                  </span>
                   <span class="forecast-track">
                     <i style={{ height: (b.count / forecastMax) * 100 + '%' }} />
                   </span>
-                  <small>{b.label}</small>
-                </div>
+                </button>
               ))}
             </div>
+            {forecastTotal > 0 && (
+              <div class="forecast-info">
+                <span>
+                  现在到期 {ready} 词 · 今天稍后 {later} 词
+                </span>
+                <small>点柱形看计划</small>
+              </div>
+            )}
             {mastery.total > 0 && (
               <div class="mastery-wrap">
-                <div class="mastery-bar" aria-label="词汇掌握分布">
+                <small>复习间隔分布</small>
+                <div class="mastery-bar" aria-hidden="true">
                   {mastery.fresh > 0 && (
                     <i class="m-fresh" style={{ width: (mastery.fresh / mastery.total) * 100 + '%' }} />
                   )}
                   {mastery.growing > 0 && (
-                    <i class="m-growing" style={{ width: (mastery.growing / mastery.total) * 100 + '%' }} />
+                    <i
+                      class="m-growing"
+                      style={{ width: (mastery.growing / mastery.total) * 100 + '%' }}
+                    />
                   )}
-                  {mastery.mastered > 0 && (
+                  {mastery.longTerm > 0 && (
                     <i
                       class="m-mastered"
-                      style={{ width: (mastery.mastered / mastery.total) * 100 + '%' }}
+                      style={{ width: (mastery.longTerm / mastery.total) * 100 + '%' }}
                     />
                   )}
                 </div>
                 <div class="mastery-legend">
                   <span>
-                    <i class="m-fresh" /> 初记 {mastery.fresh}
+                    <i class="m-fresh" /> 不足 3 天 · {mastery.fresh}
                   </span>
                   <span>
-                    <i class="m-growing" /> 巩固 {mastery.growing}
+                    <i class="m-growing" /> 3–13 天 · {mastery.growing}
                   </span>
                   <span>
-                    <i class="m-mastered" /> 掌握 {mastery.mastered}
+                    <i class="m-mastered" /> 14 天以上 · {mastery.longTerm}
                   </span>
                 </div>
               </div>

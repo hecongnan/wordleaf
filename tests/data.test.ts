@@ -8,6 +8,7 @@ import migration from '../web/src/data/migration.json'
 import { dateKey, emptyProgress, normalize, wordId, type Word } from '../web/src/data/model'
 import {
   definitionRows,
+  hasChinese,
   parseOnlineEntry,
   splitPosPrefix,
   translationPieces,
@@ -56,7 +57,8 @@ test('all seven books have valid, unique, named entries and renderable definitio
         throw Error(word.name)
       const rows = definitionRows(word)
       if (
-        !rows.senses.length ||
+        !rows.senses.some((s) => hasChinese(s.body)) ||
+        rows.senses.some((s) => splitPosPrefix(s.body).prefix.endsWith('.')) ||
         rows.senses.some((s) => !s.prefix || /[A-Za-z]{2,}.?[:：]|\|[\u4e00-\u9fff]/.test(s.body))
       ) {
         throw Error('Unlabelled sense or inline phrase in ' + book.id + ' / ' + word.name)
@@ -84,6 +86,7 @@ test('old inline phrases and different parts of speech are separate from the hea
   expect(legacy.related.map((r) => r.term)).toEqual(['preclude vt.', 'Objection!', 'gall<>appease'])
   const word = cards('XDF_CET6_Luan').find((w) => w.name === 'previous')!
   expect(definitionRows(word).related).toHaveLength(3)
+  expect(definitionRows(word).related[0].text).toBe('先的，前的、前一个、上一个')
   expect(definitionRows({ name: 'a', trans: ['n. example: 中文'] }).related).toHaveLength(0)
   expect(normalize(' DON’T ')).toBe("don't")
   expect(wordId('0-0', 'word')).not.toEqual(wordId('1-1', 'word'))
