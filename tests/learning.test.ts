@@ -262,23 +262,24 @@ test('revisiting prior groups never counts twice and a marked word gets one shor
   expect(st.due[second.key].interval).toBe(0)
   expect(schedule(st.session.items[1], st.due[second.key], now + 60000).interval).toBe(1)
 })
-test('precise ratings use FSRS, survive a backup, and have previews for every state', () => {
+test('precise ratings use FSRS, default flow advances as Good, and have previews for every state', () => {
   const st = fixture()
   st.settings.precise = true
   expect(advance(st)).toBe('revealed')
-  expect(advance(st)).toBe('rate')
-  expect(st.cursor).toEqual({})
+  expect(advance(st, undefined, now)).toBe('completed')
+  expect(st.due[first.key].memory?.rating).toBe(Rating.Good)
+  expect(advance(st)).toBe('revealed')
   advance(st, Rating.Easy, now)
-  let prior = decode(encode(st)).progress.due[first.key]
+  let prior = decode(encode(st)).progress.due[second.key]
   expect(prior.memory?.reps).toBe(1)
   expect(prior.interval).toBeGreaterThan(1)
   for (const rating of [Rating.Again, Rating.Hard, Rating.Good, Rating.Good, Rating.Easy] as const) {
-    expect(preview(first.key, prior, new Date(prior.at))).toHaveLength(4)
-    const next = schedule(st.session.items[0], prior, prior.at, rating)
+    expect(preview(second.key, prior, new Date(prior.at))).toHaveLength(4)
+    const next = schedule(st.session.items[1], prior, prior.at, rating)
     expect(next.at).toBeGreaterThan(prior.at)
     expect(next.memory?.reps).toBe(prior.memory!.reps + 1)
-    st.due[first.key] = next
-    prior = decode(encode(st)).progress.due[first.key]
+    st.due[second.key] = next
+    prior = decode(encode(st)).progress.due[second.key]
   }
   expect(prior.memory?.lapses).toBe(1)
 })

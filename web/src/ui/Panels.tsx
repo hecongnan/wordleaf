@@ -282,7 +282,7 @@ export function SettingsContent({ inStudy }: { inStudy: boolean }) {
         </div>
         <small>
           {prefs.precise
-            ? '查看释义后选择回忆感受，FSRS 据此安排下次复习。'
+            ? '查看释义后点词卡或按空格默认按「记得」顺流前进，也可点击或按 1-4 精细评分，由 FSRS 安排下次复习。'
             : '点击查看释义，再点切换单词。'}
         </small>
         <button class="setting" onClick={() => openFromSettings('goal')}>
@@ -501,7 +501,9 @@ function Help({ onBack }: { onBack?: () => void }) {
     <Dialog title="背词操作" onBack={onBack}>
       <dl class="help">
         <dt>查看和切换</dt>
-        <dd>点词卡看释义，再点进入下一词。向右滑回看，向左滑前进。点顶端进度可跳回已看过的单词。</dd>
+        <dd>
+          点词卡看释义，再点进入下一词（精确模式下默认按「记得」顺流前进，需要时再点底部评分）。向右滑回看，向左滑前进。点顶端进度可跳回已看过的单词。
+        </dd>
         <dt>标记模糊词</dt>
         <dd>点书签加入，3 秒内可以撤销。可在背词设置中开启双击标记，模糊词专项复习时仅用书签标记。</dd>
         <dt>发音</dt>

@@ -282,7 +282,7 @@ test('末词加入可撤销，目标达成后继续背诵，回看保持统计',
   expect(st.cursor[0]).toBe(1)
   expect(Object.keys(st.fuzzy)).toHaveLength(0)
 })
-test('精确模式的键盘评分和 FSRS 记忆记录', async ({ page }) => {
+test('精确模式的顺流默认前进、键盘评分和 FSRS 记忆记录', async ({ page }) => {
   await page.goto('/')
   await firstCard(page)
   await button(page, '背词设置').click()
@@ -291,8 +291,6 @@ test('精确模式的键盘评分和 FSRS 记忆记录', async ({ page }) => {
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.ratings button')).toHaveCount(4)
   await page.keyboard.press('ArrowRight')
-  await expect(word(page)).toHaveText('cancel')
-  await page.keyboard.press('3')
   await expect(word(page)).toHaveText('explosive')
   await page.keyboard.press('ArrowLeft')
   await expect(word(page)).toHaveText('cancel')

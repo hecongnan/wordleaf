@@ -1,4 +1,4 @@
-import type { Grade } from 'ts-fsrs'
+import { Rating, type Grade } from 'ts-fsrs'
 import { books } from '../data/catalog'
 import {
   dateKey,
@@ -368,8 +368,8 @@ export function advance(st: Progress, grade?: Grade, now = Date.now()) {
     return 'revealed'
   }
   const fresh = s.position === s.completed
-  if (fresh && st.settings.precise && !grade) return 'rate'
-  if (fresh) record(st, s, item, now, grade)
+  const effectiveGrade = grade ?? (fresh && st.settings.precise ? Rating.Good : undefined)
+  if (fresh) record(st, s, item, now, effectiveGrade)
   s.position++
   s.completed = Math.max(s.completed, s.position)
   s.revealed = false

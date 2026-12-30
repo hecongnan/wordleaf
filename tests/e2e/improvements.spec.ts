@@ -249,15 +249,15 @@ test('标记和达标反馈仅在完整动效下播放，回看后不会重复�
   await expect(page.locator('.summary .celebrate')).toHaveCount(0)
 })
 
-test('精确评分期间隐藏空格前进提示', async ({ page }) => {
+test('精确模式提示空格默认按记得前进，并支持 1-4 精细评分', async ({ page }) => {
   await open(page, (st) => {
     st.settings.precise = true
   })
   await button(page, '开始学习').click()
   await expect(page.locator('.study-shortcuts')).toContainText('Space')
   await page.keyboard.press('ArrowRight')
-  await expect(page.locator('.study-shortcuts')).not.toContainText('Space')
+  await expect(page.locator('.study-shortcuts')).toContainText('Space 记得并下一词')
   await expect(page.locator('.study-shortcuts')).toContainText('1-4')
-  await page.keyboard.press('3')
+  await page.keyboard.press('Space')
   await expect(word(page)).toHaveText('explosive')
 })

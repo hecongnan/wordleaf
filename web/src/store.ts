@@ -413,11 +413,6 @@ export function step(grade?: Grade, skip = false) {
   clearCardNotice()
   if (skip) st.session.revealed = true
   const action = advance(st, grade)
-  if (action === 'rate') {
-    notify('请选择这次的回忆感受')
-    if (skip) changed()
-    return
-  }
   if (action === 'end') return
   if (action !== 'revealed') stopSpeaking()
   transition.value = action === 'revealed' ? 'reveal' : 'forward'

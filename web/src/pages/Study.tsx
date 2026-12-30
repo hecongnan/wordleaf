@@ -371,7 +371,7 @@ export function Study() {
         {rating ? (
           <div class="tool-row ratings" role="group" aria-label="回忆评分">
             <span id="tap-help" class="sr-only">
-              请在下方选择评分
+              点击词卡按记得继续，或选择下方评分
             </span>
             {ratings.map(({ grade, label }, i) => (
               <button key={grade} onClick={() => flip(grade)}>
@@ -410,11 +410,9 @@ export function Study() {
         )}
         {entry && (
           <div class="study-shortcuts" aria-hidden="true">
-            {!rating && (
-              <span>
-                <kbd>Space</kbd> {revealed ? '下一个' : '看释义'}
-              </span>
-            )}
+            <span>
+              <kbd>Space</kbd> {rating ? '记得并下一词' : revealed ? '下一个' : '看释义'}
+            </span>
             <span>
               <kbd>←</kbd> 回看
             </span>
@@ -426,7 +424,7 @@ export function Study() {
             </span>
             {rating && (
               <span>
-                <kbd>1-4</kbd> 评分
+                <kbd>1-4</kbd> 精细评分
               </span>
             )}
             {revealed && !old && (

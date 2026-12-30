@@ -217,11 +217,11 @@
   overflow-wrap: anywhere;
 }
 .card-content .definition {
-  width: min(100%, 480px);
+  width: min(100%, 520px);
   margin: clamp(20px, 3vh, 28px) auto 0;
   padding-top: 20px;
   border-top: 1px solid var(--rule);
-  font-size: 1rem;
+  font-size: 1.24rem;
 }
 .card-content[data-transition='enter'] {
   animation: dissolve 0.14s var(--ease);
@@ -261,29 +261,32 @@
     transform: none;
   }
 }
-.senses,
-.meaning {
+.senses {
   display: grid;
-  gap: 6px;
+  gap: 8px;
 }
 .meaning {
+  display: grid;
   grid-template-columns: auto 1fr;
   align-items: baseline;
-  line-height: 1.65;
-  column-gap: 10px;
+  line-height: 1.68;
+  column-gap: 12px;
+  letter-spacing: 0.015em;
+  font-weight: 480;
+  color: var(--ink);
 }
 .meaning > span:only-child {
   grid-column: 1 / -1;
 }
 .pos {
-  font-size: 0.86em;
+  font-size: 0.88em;
   font-weight: 600;
   color: var(--primary);
-  min-width: 2.4em;
+  min-width: 2.5em;
 }
 .example {
   position: relative;
-  padding: 13px 42px 13px 16px;
+  padding: 14px 44px 14px 16px;
   border-radius: 10px;
   background: var(--surface-subtle);
   border: 1px solid var(--rule);
@@ -291,8 +294,8 @@
 }
 .example div {
   position: relative;
-  font-size: 0.98em;
-  line-height: 1.55;
+  font-size: 0.92em;
+  line-height: 1.58;
   color: var(--ink);
 }
 .example strong {
@@ -301,7 +304,7 @@
 }
 .example p {
   margin-top: 6px;
-  line-height: 1.6;
+  line-height: 1.62;
   font-size: 0.88em;
   color: var(--muted);
 }
@@ -338,9 +341,9 @@ details[open] > summary > svg:last-child,
   transform: rotate(180deg);
 }
 .related {
-  padding: 4px 0;
-  line-height: 1.6;
-  font-size: 0.94rem;
+  padding: 5px 0;
+  line-height: 1.65;
+  font-size: 0.98rem;
   display: flex;
   flex-wrap: wrap;
   column-gap: 12px;
@@ -375,6 +378,7 @@ details[open] > summary > svg:last-child,
 .word-detail .definition {
   margin: 0;
   gap: 14px;
+  font-size: 1.08rem;
 }
 .word-detail .definition details,
 .word-detail .memory {
@@ -472,25 +476,30 @@ details[open] > summary > svg:last-child,
   gap: clamp(6px, 1.8vw, 10px);
 }
 .ratings button {
-  background: var(--surface-subtle);
-  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--muted);
   flex-direction: column;
   border-radius: 9px;
   gap: 2px;
   line-height: 1.35;
   padding: 6px 4px;
-  min-height: 50px;
-  font-size: 0.9rem;
-  font-weight: 500;
+  min-height: 48px;
+  font-size: 0.88rem;
+  font-weight: 450;
 }
 .ratings button:nth-of-type(3) {
   color: var(--primary);
   background: var(--tint);
+  border-color: rgba(51, 85, 255, 0.22);
   font-weight: 600;
 }
+:root[data-scene='night'] .ratings button:nth-of-type(3) {
+  border-color: rgba(122, 151, 255, 0.28);
+}
 .ratings small {
-  color: var(--muted);
-  font-size: 0.74rem;
+  color: var(--subtle);
+  font-size: 0.72rem;
   font-weight: 400;
 }
 .ratings button:nth-of-type(3) small {
@@ -576,7 +585,7 @@ details[open] > summary > svg:last-child,
     line-height: 1.2;
   }
   .card-content .definition {
-    font-size: 0.96rem;
+    font-size: 1.16rem;
   }
   .ratings button {
     font-size: 0.85rem;
@@ -601,6 +610,7 @@ details[open] > summary > svg:last-child,
     margin-top: 14px;
     padding-top: 14px;
     gap: 12px;
+    font-size: 1.14rem;
   }
   .sheet-inner {
     padding-top: clamp(14px, var(--height) * 0.52 - 16.5rem, 96px);
@@ -628,7 +638,7 @@ details[open] > summary > svg:last-child,
     margin-top: 10px;
     padding-top: 10px;
     gap: 8px;
-    font-size: 0.94rem;
+    font-size: 1.04rem;
   }
   .example {
     padding: 8px 36px 8px 10px;
